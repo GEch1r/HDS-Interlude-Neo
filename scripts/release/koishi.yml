@@ -1,0 +1,40 @@
+prefix:
+  - ''
+  - /
+  - .
+plugins:
+  group:server:
+    server:efponu:
+      port: 5140
+      host: 127.0.0.1
+  group:basic:
+    console:y371ir:
+      open: false
+    config:znt529: {}
+    market:r2z5wv:
+      search:
+        endpoint: https://registry.koishi.chat/index.json
+    commands:s96zuq: {}
+    help:a16h7i: {}
+    logger:q7x5sq: {}
+    http:nss6nd: {}
+    proxy-agent:dlsmfr: {}
+    sandbox:ggamq0: {}
+  group:browser:
+    puppeteer:z45wne: {}
+  group:storage:
+    database-sqlite:v80svo:
+      path: data/koishi.db
+  group:hdsi:
+    hds-interlude:hrxa2d:
+      nativeGateway:
+        enabled: true
+        path: /hdsi-gateway
+        selfId: hdsi-main
+        allowAnonymous: true
+      runtime:
+        autoCreate: true
+      environmentObservation:
+        enabled: false
+        sharedEnvironmentEnabled: false
+        policy: manual

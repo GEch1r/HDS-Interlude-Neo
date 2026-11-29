@@ -1,0 +1,533 @@
+:root {
+  --qq-bg-rail: #111111;
+  --qq-bg-list: #181818;
+  --qq-bg-list-hover: #222222;
+  --qq-bg-list-active: #2b2b2b;
+  --qq-bg-chat: #141414;
+  --qq-bg-input-pill: #242424;
+  --qq-bubble-char: #262626;
+  --qq-bubble-user: #2b2b2b;
+  --qq-border: rgba(255, 255, 255, 0.06);
+  --qq-text: #efefef;
+  --qq-text-sub: #8e8e93;
+  --qq-text-muted: #636366;
+  --qq-blue: #0099ff;
+  --qq-blue-hover: #1aa3ff;
+  --qq-online: #22c55e;
+  --qq-danger: #ef4444;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body, #app {
+  width: 100%;
+  height: 100%;
+  background: var(--qq-bg-chat);
+  color: var(--qq-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  user-select: none;
+}
+
+button, input, textarea {
+  font-family: inherit;
+  color: inherit;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.qq-window .mobile-only { display: none; }
+
+.qq-window-actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 3px;
+  margin-left: 10px;
+}
+
+.qq-window-actions button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 27px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--qq-text-sub);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.qq-window-actions button:hover {
+  background: var(--qq-bg-list-hover);
+  color: var(--qq-text);
+}
+
+.qq-window-actions .mobile-icon,
+.background-settings-entry .mobile-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.background-settings-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+}
+
+.background-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(420px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  margin: auto;
+  overflow: auto;
+  color: var(--qq-text);
+  background: var(--qq-bg-rail);
+  border: 1px solid var(--qq-border);
+  border-radius: 12px;
+}
+
+.background-dialog::backdrop { background: rgb(0 0 0 / 62%); }
+.background-dialog-body { padding: 4px 16px 12px; }
+
+.background-setting,
+.background-battery {
+  min-height: 46px;
+  padding: 10px 0;
+  font-size: 14px;
+}
+
+.background-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--qq-border);
+}
+
+.background-setting small {
+  display: block;
+  margin-top: 4px;
+  color: var(--qq-text-sub);
+}
+
+.background-setting input {
+  flex: none;
+  appearance: none;
+  width: 40px;
+  height: 23px;
+  border: 1px solid var(--qq-text-muted);
+  border-radius: 20px;
+  background: var(--qq-bg-list-active);
+  cursor: pointer;
+}
+
+.background-setting input::before {
+  content: '';
+  display: block;
+  width: 15px;
+  height: 15px;
+  margin: 3px;
+  border-radius: 50%;
+  background: white;
+}
+
+.background-setting input:checked {
+  background: var(--qq-blue);
+  border-color: var(--qq-blue);
+}
+
+.background-setting input:checked::before { transform: translateX(17px); }
+.background-battery { display: grid; justify-items: start; align-content: start; gap: 8px; }
+.background-dialog-body > button { margin-top: 12px; }
+.background-dialog-footer { justify-content: flex-end; }
+.background-error { margin-top: 10px; color: var(--qq-danger); font-size: 13px; }
+
+@media (max-width: 740px) {
+  .background-dialog {
+    inset: auto 0 0;
+    width: 100%;
+    max-width: 520px;
+    margin: 0 auto;
+    border-radius: 16px 16px 0 0;
+  }
+  .background-dialog-footer button { width: 100%; min-height: 44px; }
+
+  .qq-window {
+    --qq-bg-chat: #0a0a0c;
+    --qq-bg-list: #000;
+    --qq-bg-rail: #0d0d0f;
+    --qq-bg-input-pill: #1c1c1e;
+    --qq-bubble-char: #262629;
+    --qq-bubble-user: #2c2c2e;
+    --qq-text: #f2f2f7;
+    --qq-text-muted: #6e6e73;
+    --mobile-chrome: #0d0d0f;
+    --mobile-safe-top: env(safe-area-inset-top, 0px);
+    --mobile-safe-bottom: env(safe-area-inset-bottom, 0px);
+    padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+    color-scheme: dark;
+  }
+
+  .qq-window .qq-topbar,
+  .qq-window .qq-rail,
+  .qq-window .qq-search-bar,
+  .qq-window .chat-top-header,
+  .qq-window .qq-toolbar,
+  .qq-window .qq-editor,
+  .qq-window .qq-send-row,
+  .qq-window .qzone-banner-tools,
+  .qq-window .qzone-profile-strip,
+  .qq-window .qz-post-time,
+  .qq-window .qz-del-btn,
+  .qq-window .desktop-only,
+  .qq-window[data-mobile-screen="conversation"] .mobile-home-header,
+  .qq-window[data-mobile-screen="conversation"] .qq-list-pane,
+  .qq-window[data-mobile-screen="conversation"] .mobile-tabbar,
+  .qq-window[data-mobile-screen="moments"] .mobile-tabbar,
+  .qq-window[data-mobile-screen="chat"] .qq-chat-pane,
+  .qq-window[data-mobile-screen="contacts"] .qq-chat-pane { display: none; }
+
+  .qq-window .qq-main { min-height: 0; }
+  .qq-window .mobile-icon { width: 24px; height: 24px; flex: none; vertical-align: middle; }
+  .qq-window .mobile-icon-btn {
+    display: inline-grid;
+    place-items: center;
+    width: 44px;
+    min-height: 44px;
+    flex: none;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+  .mobile-home-header button, .mobile-list-tools button, .mobile-tabbar button,
+  .mobile-zone-actions button, .mobile-chat-tray button, .mobile-zone-compose button {
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .qq-window .mobile-home-header {
+    position: relative;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: none;
+    min-height: calc(58px + var(--mobile-safe-top));
+    padding: calc(7px + var(--mobile-safe-top)) 14px 7px 16px;
+    background: #000;
+  }
+  .qq-window .mobile-avatar {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    flex: none;
+    overflow: hidden;
+    border: 0;
+    border-radius: 50%;
+    background: #34314a;
+    font-size: 17px;
+    cursor: pointer;
+  }
+  .mobile-avatar img { width: 100%; height: 100%; object-fit: cover; }
+  .mobile-home-identity { flex: 1; min-width: 0; }
+  .mobile-home-identity .mobile-name {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 16.5px;
+    font-weight: 600;
+  }
+  .mobile-home-status { display: flex; align-items: center; gap: 5px; margin-top: 3px; font-size: 10.5px; }
+  .mobile-home-status button { font-size: inherit; }
+  .mobile-status { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+  .mobile-dot { width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--qq-text-muted); }
+  .mobile-dot.online { background: var(--qq-online); }
+  .mobile-signature { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #d5d5db; }
+  .mobile-signature.observation-status { padding: 2px 6px; border-radius: 10px; background: #10291f; }
+  .qq-window .observation-status { color: #43db90; }
+  .mobile-home-plus .mobile-icon { width: 27px; height: 27px; }
+  .mobile-home-menu, .mobile-post-options {
+    position: absolute;
+    z-index: 4;
+    top: 100%;
+    right: 14px;
+    min-width: 174px;
+    border: 1px solid #35353a;
+    border-radius: 12px;
+    padding: 4px;
+    background: #212124;
+    box-shadow: 0 6px 24px #0008;
+  }
+  .mobile-home-menu button, .mobile-post-options > * {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    width: 100%;
+    padding: 0 9px;
+    text-align: left;
+    white-space: nowrap;
+    font-size: 13px;
+  }
+  .mobile-home-menu .mobile-icon { width: 18px; height: 18px; }
+  .mobile-home-menu button:active, .mobile-post-options button:active { background: #303035; }
+
+  .qq-window .qq-list-pane { flex: 1; width: 100%; min-width: 0; border: 0; background: #000; }
+  .qq-window .mobile-list-tools { display: block; flex: none; padding: 12px 16px 0; background: #151515; }
+  .mobile-search { position: relative; display: block; height: 36px; }
+  .mobile-search input {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: 18px;
+    padding: 0 15px;
+    background: var(--qq-bg-input-pill);
+    font-size: 16px;
+  }
+  .mobile-search > span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 6px; pointer-events: none; color: var(--qq-text-sub); font-size: 16px; }
+  .mobile-search span .mobile-icon { width: 18px; height: 18px; }
+  .mobile-search input:focus + span, .mobile-search input:not(:placeholder-shown) + span { visibility: hidden; }
+  .mobile-list-tools .mobile-gateway { display: flex; align-items: center; gap: 22px; width: 100%; min-height: 56px; margin-top: 5px; padding: 0 4px 0 11px; text-align: left; color: var(--qq-text-sub); font-size: 14px; }
+  .mobile-gateway span { flex: 1; }
+  .mobile-gateway .mobile-icon:last-child { width: 16px; height: 16px; }
+  .qq-window .session-scroll, .qq-window .contacts-pane { overflow-y: auto; padding: 0; }
+  .qq-window .session-item, .qq-window .mobile-contact {
+    display: flex;
+    gap: 10px;
+    min-height: 74px;
+    width: 100%;
+    border: 0;
+    border-radius: 0;
+    margin: 0;
+    padding: 11px 16px;
+    text-align: left;
+    background: #000;
+  }
+  .qq-window .session-item.active { background: #151515; }
+  .qq-window .session-item:active, .qq-window .mobile-contact:active { background: #1c1c1e; }
+  .qq-window .session-item::before { display: none; }
+  .qq-window .session-item .session-avatar, .qq-window .mobile-contact .session-avatar { position: relative; width: 52px; height: 52px; overflow: visible; font-size: 18px; }
+  .qq-window .session-avatar img { border-radius: 50%; }
+  .qq-window .mobile-session-badge {
+    position: absolute;
+    top: -3px;
+    right: -5px;
+    display: block;
+    min-width: 18px;
+    padding: 2px 5px;
+    border-radius: 999px;
+    background: #9f9fa7;
+    color: #fff;
+    font-size: 11px;
+    text-align: center;
+  }
+  .qq-window .session-title { font-size: 16px; }
+  .qq-window .session-preview { font-size: 13px; margin-top: 4px; }
+  .qq-window .session-time { font-size: 12px; }
+  .mobile-contact .mobile-icon { width: 16px; height: 16px; color: var(--qq-text-sub); }
+  .qq-window .mobile-list-empty { display: block; padding: 32px 16px; text-align: center; font-size: 13px; color: var(--qq-text-sub); }
+
+  .qq-window .mobile-tabbar {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    flex: none;
+    height: calc(54px + var(--mobile-safe-bottom));
+    padding-bottom: var(--mobile-safe-bottom);
+    border-top: 1px solid #19191d;
+    background: var(--mobile-chrome);
+  }
+  .mobile-tabbar button { display: grid; place-content: center; justify-items: center; gap: 2px; font-size: 11.5px; }
+  .mobile-tabbar button[aria-current="page"] { color: var(--qq-blue); }
+  .mobile-tabbar button > span { position: relative; }
+  .mobile-tabbar .mobile-moments-dot { position: absolute; right: -2px; top: -1px; width: 8px; height: 8px; border-radius: 50%; background: #f04438; }
+
+  .qq-window .mobile-chat-header {
+    display: flex;
+    align-items: center;
+    flex: none;
+    min-height: calc(56px + var(--mobile-safe-top));
+    padding: var(--mobile-safe-top) 8px 0 3px;
+    background: var(--mobile-chrome);
+  }
+  .mobile-peer {
+    flex: 1;
+    min-width: 0;
+    min-height: 44px;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+  }
+  .mobile-peer strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16.5px; font-weight: 500; }
+  .mobile-peer span { display: flex; align-items: center; gap: 4px; margin-top: 2px; color: #d7d7db; font-size: 11px; }
+  .mobile-peer span .mobile-icon { width: 12px; height: 12px; color: var(--qq-text-sub); }
+  .qq-window .qq-chat-pane { min-width: 0; }
+  .qq-window .qq-msg-scroll { padding: 12px 12px 18px; gap: 18px; overscroll-behavior: contain; }
+  .qq-window .time-divider { font-size: 12px; margin: 6px 0 3px; }
+  .qq-window .qq-msg-item { max-width: calc(100% - 22px); gap: 8px; }
+  .qq-window .msg-avatar { width: 38px; height: 38px; }
+  .qq-window .qq-bubble { padding: 10px 13px; border-radius: 12px; font-size: 15px; }
+  .qq-window .qq-img, .qq-window .qq-audio { max-width: min(100%, 240px); }
+  .qq-window .mobile-message-options {
+    position: absolute;
+    inset: 0 auto auto 100%;
+    display: grid;
+    place-items: center;
+    width: 23px;
+    height: 42px;
+    border: 0;
+    background: transparent;
+    color: var(--qq-text-sub);
+    cursor: pointer;
+  }
+  .qq-window .is-self .mobile-message-options { inset: 0 100% auto auto; }
+  .mobile-message-options .mobile-icon { width: 15px; height: 15px; }
+  .qq-window .qq-bubble:hover .bubble-actions { display: none; }
+  .qq-window .mobile-show-message-actions .qq-bubble .bubble-actions { display: flex; z-index: 2; }
+  .qq-window .bubble-actions button { min-width: 38px; min-height: 38px; }
+  .qq-window .reaction-float button { min-width: 30px; min-height: 36px; }
+
+  .qq-window .qq-input-pane {
+    height: auto;
+    padding: 0 0 var(--mobile-safe-bottom);
+    border-top: 1px solid #1d1d20;
+    background: var(--mobile-chrome);
+  }
+  .qq-window .mobile-input-bar { display: flex; align-items: flex-end; gap: 2px; padding: 5px 7px; }
+  .mobile-input-bar .mobile-icon { width: 25px; height: 25px; }
+  .mobile-editor {
+    flex: 1;
+    min-width: 0;
+    min-height: 38px;
+    max-height: 113px;
+    margin: 3px 3px 3px 0;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 20px;
+    background: var(--qq-bg-input-pill);
+    font-size: 16px;
+    line-height: 22px;
+    resize: none;
+    field-sizing: content;
+  }
+  .mobile-send { min-height: 34px; margin: 0 3px 5px 0; padding: 0 11px; border: 0; border-radius: 18px; background: #0085df; color: #fff; font-size: 13px; cursor: pointer; }
+  .mobile-send:disabled { opacity: .6; }
+  .mobile-input-bar .mobile-recording { color: #ff5a54; }
+  .qq-window .qq-face-popover { inset: auto 8px calc(100% + 4px); width: auto; max-width: 100%; }
+  .qq-window .qq-reply-strip, .qq-window .qq-att-strip { padding-inline: 12px; }
+  .qq-window .mobile-chat-tray { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1px; padding: 6px 5px 10px; }
+  .mobile-chat-tray button { display: grid; place-items: center; align-content: start; gap: 6px; color: var(--qq-text-sub); font-size: 10px; white-space: nowrap; }
+  .mobile-chat-tray button .mobile-icon { box-sizing: content-box; padding: 9px; border-radius: 13px; background: #1c1c1e; color: var(--qq-text); }
+  .mobile-chat-tray button:disabled { opacity: .55; }
+  .qq-window .qq-detail-drawer {
+    z-index: 15;
+    position: absolute;
+    inset: auto 0 0;
+    width: 100%;
+    max-height: 76%;
+    overflow: auto;
+    padding-bottom: var(--mobile-safe-bottom);
+    border: 0;
+    border-radius: 18px 18px 0 0;
+  }
+  .qq-window .mobile-drawer-backdrop { position: absolute; z-index: 14; inset: 0; display: block; border: 0; background: #0009; }
+
+  .qq-window .qq-moments-stage { background: #000; }
+  .qq-window .moments-scroll { padding-bottom: calc(12px + var(--mobile-safe-bottom)); }
+  .qq-window .qzone-banner {
+    height: calc(207px + var(--mobile-safe-top));
+    margin: 0;
+    padding: 0 16px 4px;
+    justify-content: flex-start;
+    background: #080808;
+  }
+  .qq-window .qzone-banner-overlay {
+    background:
+      linear-gradient(0deg, #000 1%, transparent 95%),
+      repeating-linear-gradient(38deg, #080809 0%, #131314 17%, #1e1e20 24%, #080809 24.7%, #0e0e10 35%);
+  }
+  .qq-window .mobile-zone-tools { display: flex; position: absolute; inset: calc(8px + var(--mobile-safe-top)) 13px auto; gap: 4px; align-items: center; }
+  .mobile-zone-tools .mobile-icon-btn, .mobile-zone-tools .mobile-zone-observe { border: 0; border-radius: 99px; background: #232325; }
+  .mobile-zone-tools .mobile-icon-btn:first-child { margin-right: auto; }
+  .mobile-zone-tools .mobile-icon-btn { width: 44px; }
+  .mobile-zone-tools .mobile-zone-observe { display: flex; align-items: center; gap: 5px; min-height: 38px; padding: 0 10px; font-size: 13px; cursor: pointer; }
+  .mobile-zone-tools .mobile-icon { width: 20px; height: 20px; }
+  .qq-window .mobile-zone-profile { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .mobile-zone-profile .mobile-avatar { width: 64px; height: 64px; font-size: 24px; }
+  .mobile-zone-identity { min-width: 0; }
+  .mobile-zone-identity strong { display: block; margin-bottom: 5px; font-size: 18px; }
+  .mobile-zone-identity > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: #b7b7c0; }
+  .mobile-zone-identity .mobile-icon { width: 15px; height: 15px; margin-right: 3px; }
+  .qq-window .mobile-zone-actions { display: grid; grid-template-columns: repeat(5, 1fr); margin: 5px 5px 8px; }
+  .mobile-zone-actions button { display: grid; place-items: center; gap: 4px; min-height: 56px; font-size: 11.5px; }
+  .qq-window .mobile-zone-compose { display: flex; align-items: center; min-height: 47px; margin: 0 16px 14px; padding: 0 5px 0 14px; border: 1px solid #38383b; border-radius: 13px; }
+  .mobile-zone-compose .mobile-zone-placeholder { align-self: stretch; flex: 1; min-width: 0; text-align: left; color: var(--qq-text-sub); font-size: 14px; }
+  .mobile-zone-compose .mobile-icon { width: 20px; height: 20px; }
+  .qq-window .qzone-composer-card { max-width: none; margin: 0 16px 14px; padding: 10px; border: 1px solid #38383b; border-radius: 13px; background: #111113; }
+  .qq-window .qzone-composer-card.mobile-composer-closed { display: none; }
+  .qq-window .qzone-composer-bar { flex-wrap: wrap; gap: 5px; }
+  .qq-window .qzone-composer-bar > .mobile-icon-btn { min-height: 34px; width: 32px; }
+  .qq-window .qzone-textarea { font-size: 16px; }
+  .qq-window .qzone-post-card { max-width: none; margin: 0; padding: 13px 16px 15px; border: 0; border-bottom: 1px solid #1a1a1e; border-radius: 0; background: #000; }
+  .qq-window .qz-post-header .session-avatar { width: 40px; height: 40px; }
+  .qq-window .qz-author-name { color: #adb7d1; font-size: 15.5px; }
+  .qq-window .qz-post-content { margin: 6px 0 7px; font-size: 15.5px; }
+  .qq-window .qz-post-images.count-1 { max-width: min(72%, 440px); }
+  .qq-window .qz-post-images img { border-radius: 8px; }
+  .qq-window .qz-post-actions { display: flex; align-items: center; gap: 3px; margin: 3px 0 0; padding: 0; border: 0; }
+  .qq-window .mobile-post-time { display: inline; margin-right: auto; color: var(--qq-text-sub); font-size: 12px; }
+  .qq-window .qz-act-btn, .qq-window .mobile-visibility { display: grid; place-items: center; width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--qq-text); }
+  .qq-window .qz-act-btn.liked { color: var(--qq-blue); }
+  .qq-window .qz-act-btn .mobile-only, .qq-window .qz-likes-line .mobile-only { display: inline; }
+  .qq-window .mobile-post-menu { position: relative; display: block; margin-left: auto; }
+  .mobile-post-menu .mobile-icon-btn { width: 40px; }
+  .mobile-post-options { min-width: 113px; right: 0; }
+  .mobile-post-options button { border: 0; background: transparent; color: #ff6a67; cursor: pointer; }
+  .qq-window .qz-social-box { margin-top: 0; padding: 4px 0 0; background: transparent; }
+  .qq-window .qz-likes-line { color: #adb7d1; }
+  .qz-likes-line .mobile-icon { width: 15px; height: 15px; }
+  .qq-window .cmt-author { color: #adb7d1; }
+
+  .qq-window .mobile-observation-toast {
+    position: absolute;
+    z-index: 21;
+    align-self: center;
+    bottom: calc(62px + var(--mobile-safe-bottom));
+    display: block;
+    max-width: calc(100% - 24px);
+    padding: 8px 13px;
+    border-radius: 14px;
+    background: #252529;
+    font-size: 13px;
+    text-align: center;
+    pointer-events: none;
+  }
+  .qq-window .observation-dialog, .qq-window .modal-dialog { max-height: calc(100% - var(--mobile-safe-top) - var(--mobile-safe-bottom) - 18px); }
+}
