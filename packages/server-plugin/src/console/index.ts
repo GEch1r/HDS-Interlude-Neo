@@ -12,6 +12,7 @@ import type { AttentionTier, FixedAttentionEvent } from '../script/event-attenti
 import { installConfigRpc } from './rpc'
 import { installConfigCenterRpc } from './config-center'
 import { installActionsRpc } from './actions'
+import { installTimelineRpc } from './timeline'
 import { installGatewayPairingRpc } from './pairing'
 
 /** 快照形状（客户端与服务端共享的唯一契约）。 */
@@ -104,6 +105,7 @@ export function installHdsiConsole(ctx: Context, host: InterludeService, configS
   installConfigRpc(ctx, host, configSchema)
   installConfigCenterRpc(ctx, host, configSchema)
   installActionsRpc(ctx, host)
+  installTimelineRpc(ctx, host)
   installGatewayPairingRpc(ctx, host)
   try {
     // Koishi Console static asset guard rejects paths outside console.root unless

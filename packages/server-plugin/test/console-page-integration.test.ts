@@ -58,7 +58,11 @@ before(async () => {
 after(async () => { await vite?.close(); delete (globalThis as any).__HDSI_CONSOLE_RENDER_TEST__ })
 
 type Node = { tag: string, text: string, children: Node[], parent: Node | null, props: Record<string, any>, style: Record<string, any> }
-const node = (tag: string, text = ''): Node => ({ tag, text, children: [], parent: null, props: {}, style: {}, addEventListener() {}, removeEventListener() {} } as Node)
+const node = (tag: string, text = ''): Node => ({
+  tag, text, children: [], parent: null, props: {}, style: {},
+  get options() { return this.children.filter(child => child.tag === 'option') },
+  addEventListener() {}, removeEventListener() {},
+} as Node)
 const renderer = vue.createRenderer<Node, Node>({
   createElement: tag => node(tag), createText: text => node('#text', text), createComment: text => node('#comment', text),
   setText: (el, text) => { el.text = text }, setElementText: (el, text) => { el.text = text; el.children = [] },
@@ -159,6 +163,54 @@ test('activity icon renders as a Vue 3 SVG with real attributes', () => {
     assert.ok(svg); assert.equal(svg.props.viewBox, '0 0 24 24')
     assert.equal(all(svg).find(el => el.tag === 'circle')?.props.cx, '20')
   } finally { f.unmount() }
+})
+
+test('timeline route renders full prose and drops stale responses while filters change', async () => {
+  state.route.params.page = 'timeline'
+  const pending: Array<(result: unknown) => void> = []
+  const requests: string[] = []
+  state.send = (event: string, input?: { keyword?: string }) => {
+    if (event !== 'hdsi/timeline/list') throw new Error('overview unavailable')
+    requests.push(input?.keyword ?? '')
+    return new Promise(resolve => pending.push(resolve))
+  }
+  const page = (id: number, content: string) => ({
+    rows: [{ id, content, kind: 'script', actor: 'character', occurredLocal: '2026-12-01 12:00:00 GMT+9',
+      participantId: 'p', participantName: '小林', hasEmbedding: true, metadata: { observationId: 55 } }],
+    stories: [{ id: 'current' }], participants: [], availableKinds: ['script'], availableActors: ['character'],
+    storySummary: { storyId: 'current', characterName: '小雨', status: 'active', timezone: 'Asia/Tokyo', totalEntries: 1 },
+    nextOffset: null, total: 1,
+  })
+  const view = mount(Shell)
+  try {
+    await until(() => pending.length === 1)
+    assert.ok(all(view.tree).some(el => el.props.href === '/hdsi/timeline' && text(el).includes('剧本时间线')))
+    const prose = '剧本第一段。\n\n剧本第二段。' + '完整正文。'.repeat(20)
+    pending[0](page(1, prose))
+    await until(() => text(view.tree).includes(prose))
+    assert.match(text(view.tree), /小林.*已向量化/)
+    click(view.tree, '查看元数据')
+    await until(() => text(view.tree).includes('观察编号 55'))
+    const submit = (keyword: string) => {
+      all(view.tree).find(el => el.props.type === 'search')!.props.onInput({ target: { value: keyword } })
+      all(view.tree).find(el => el.tag === 'form')!.props.onSubmit({ preventDefault() {} })
+    }
+    submit('旧')
+    await until(() => pending.length === 2)
+    submit('新')
+    await until(() => pending.length === 3)
+    pending[2](page(3, '新的剧本'))
+    await until(() => text(view.tree).includes('新的剧本'))
+    pending[1](page(2, '旧的响应'))
+    await new Promise(resolve => setImmediate(resolve))
+    assert.ok(!text(view.tree).includes('旧的响应'))
+    assert.ok(all(view.tree).some(el => el.tag === 'mark' && text(el) === '新'))
+    assert.deepEqual(requests, ['', '旧', '新'])
+    assert.deepEqual(view.errors, [])
+  } finally {
+    view.unmount()
+    state.route.params.page = 'overview'
+  }
 })
 
 test('real configuration form renders and saves runtime numbers, switches and private/group nested fields', async () => {

@@ -1,6 +1,6 @@
 {
   "name": "koishi-plugin-hds-interlude",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "A time-aware, persistent narrative framework for Koishi with built-in HDSI Native Gateway.",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
@@ -20,7 +20,7 @@
     "./CONFIGURATION_GUIDE.md",
     "./BEGINNER_GUIDE.md",
     "./command.md",
-    "./新人上手一条龙配置服务v2.2.0.html",
+    "./新人上手一条龙配置服务v2.2.1.html",
     "docs/CONSOLE_CONFIG_CENTER_DESIGN.md",
     "docs/NARRATIVE_PLATFORM_DECOUPLING_DESIGN.md",
     "docs/PLATFORM_AWARENESS_DESIGN.md",

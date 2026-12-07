@@ -1,6 +1,6 @@
 # HDS Interlude 新手引导
 
-适用版本：`2.2.0`
+适用版本：`2.2.1`
 
 安装方式见 [部署教程](DEPLOYMENT_GUIDE.md)；版本变化见 [更新记录](docs/CHANGELOG.md)。从旧版本升级后，请重载插件并刷新 Koishi Console。
 

@@ -1,6 +1,6 @@
 [package]
 name = "hdsi-client"
-version = "2.2.0"
+version = "2.2.1"
 description = "HDSI Neo Cross-Platform Companion Client"
 authors = ["HDSI Neo"]
 edition = "2021"

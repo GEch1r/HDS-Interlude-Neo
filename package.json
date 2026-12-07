@@ -1,6 +1,6 @@
 {
   "name": "hdsi-neo-workspace",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "private": true,
   "description": "HDSI Neo Monorepo: Native Protocol + Koishi Narrative Engine + Multi-platform Vue 3 / Tauri v2 Client",
   "scripts": {

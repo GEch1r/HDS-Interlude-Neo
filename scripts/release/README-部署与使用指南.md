@@ -1,4 +1,4 @@
-# HDSI Neo v2.2.0 部署与使用指南
+# HDSI Neo v2.2.1 部署与使用指南
 
 ## 从源码打包（Windows x64）
 
@@ -14,12 +14,12 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -AndroidApk
 
 | 目录 | 文件 | 用途 |
 | --- | --- | --- |
-| `1-Server (服务端分发包)` | `HDSI-Neo-Koishi-Server-v2.2.0-win-x64.zip` | Windows x64 独立服务端，含 Node.js、npm、Koishi 和运行依赖 |
-| 同上 | `koishi-plugin-hds-interlude-2.2.0.tgz` | 安装到已有的 Koishi 实例 |
-| 同上 | `hdsi-protocol-2.2.0.tgz` | SDK、协议开发和插件 TypeScript 声明的依赖 |
-| `2-Windows Client (Windows桌面客户端)` | `HDSI-Interlude-Setup-2.2.0-x64.exe` | Windows x64 安装版 |
-| 同上 | `HDSI-Interlude-Portable-2.2.0-x64.exe` | Windows x64 便携版 |
-| `3-Android Client (安卓客户端)` | `HDSI-Interlude-2.2.0-arm64-v8a.apk` | Android 7.0 或更新版本的 ARM64 安装包 |
+| `1-Server (服务端分发包)` | `HDSI-Neo-Koishi-Server-v2.2.1-win-x64.zip` | Windows x64 独立服务端，含 Node.js、npm、Koishi 和运行依赖 |
+| 同上 | `koishi-plugin-hds-interlude-2.2.1.tgz` | 安装到已有的 Koishi 实例 |
+| 同上 | `hdsi-protocol-2.2.1.tgz` | SDK、协议开发和插件 TypeScript 声明的依赖 |
+| `2-Windows Client (Windows桌面客户端)` | `HDSI-Interlude-Setup-2.2.1-x64.exe` | Windows x64 安装版 |
+| 同上 | `HDSI-Interlude-Portable-2.2.1-x64.exe` | Windows x64 便携版 |
+| `3-Android Client (安卓客户端)` | `HDSI-Interlude-2.2.1-arm64-v8a.apk` | Android 7.0 或更新版本的 ARM64 安装包 |
 
 `SHA256SUMS.txt` 每行依次列出 SHA-256、字节数和相对路径。Windows 可运行 `Get-FileHash -Algorithm SHA256 -LiteralPath '文件路径'` 核对。
 
@@ -34,13 +34,15 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -AndroidApk
 
 ### 安装到现有 Koishi
 
-1. 停止 Koishi，将两个 `.tgz` 放到 Koishi 项目目录。在该目录运行 `npm install ./koishi-plugin-hds-interlude-2.2.0.tgz`。使用 pnpm 管理该实例时运行 `pnpm add ./koishi-plugin-hds-interlude-2.2.0.tgz`。
-2. 运行时依赖由包管理器安装。若你的项目还要读取插件导出的 TypeScript 声明或使用协议 SDK，再安装 `npm install ./hdsi-protocol-2.2.0.tgz`，或执行对应的 `pnpm add`。
+1. 停止 Koishi，将两个 `.tgz` 放到 Koishi 项目目录。在该目录运行 `npm install ./koishi-plugin-hds-interlude-2.2.1.tgz`。使用 pnpm 管理该实例时运行 `pnpm add ./koishi-plugin-hds-interlude-2.2.1.tgz`。
+2. 运行时依赖由包管理器安装。若你的项目还要读取插件导出的 TypeScript 声明或使用协议 SDK，再安装 `npm install ./hdsi-protocol-2.2.1.tgz`，或执行对应的 `pnpm add`。
 3. 启动 Koishi，在插件配置中添加并启用 `hds-interlude`。确认 Koishi 已配置 HTTP 服务、Console 和数据库。将插件的 `nativeGateway.enabled` 设为 `true`、`nativeGateway.path` 设为 `/hdsi-gateway`，并保存。局域网客户端需要 Koishi 监听局域网接口，例如 `0.0.0.0`；请允许 Windows 防火墙在专用网络上开放所用端口。
 
 随包配置默认只监听 `127.0.0.1`。启用局域网连接时，将服务绑定到需要的网络接口，将 `nativeGateway.allowAnonymous` 设为 `false`，指定 `authToken` 并添加至少一个启用的 `users` 条目。手机需使用对应的用户 ID 和令牌。Koishi Console 需要独立的访问控制。
 
 ## 配置工作台与环境观察
+
+在 Koishi Console 的 **HDS Interlude** 工作台打开 **剧本时间线**（`/hdsi/timeline`），即可浏览完整叙事剧本、筛选与搜索条目、导出 Markdown。测试时，可在最新优先的第一页开启每 5 秒自动刷新。上述操作可直接在页面完成，无需运行 `interlude.timeline` 命令。
 
 1. 进入 Koishi Console 左侧的 **HDS Interlude** 写作工作台。打开 **配置中心 → 模型中心**，新增模型服务连接，填写 API 地址、密钥和模型，给连接分配主叙事用途并保存。
 2. 在 **配置中心 → 故事档案** 填写新故事的默认角色资料。已有故事在 **当前故事 → 故事设定** 修改主角名称、头像 URL 和个性签名。保存后，客户端会同步角色资料。

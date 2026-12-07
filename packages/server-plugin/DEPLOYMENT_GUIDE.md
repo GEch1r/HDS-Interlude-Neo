@@ -1,8 +1,8 @@
 # HDS Interlude 部署教程
 
-适用版本：`2.2.0`
+适用版本：`2.2.1`
 
-本教程适用于 `2.2.0` 正式版。安装本地包时请核对随包的 SHA-256 校验清单；升级后请重载插件并刷新 Koishi Console。
+本教程适用于 `2.2.1` 正式版。安装本地包时请核对随包的 SHA-256 校验清单；升级后请重载插件并刷新 Koishi Console。
 
 > 写给第一次把 HDSI 接到 QQ 上、并希望角色能长期生活下去的人。
 
@@ -49,7 +49,7 @@ Koishi 第一次启动会准备运行环境，耐心等待即可。
 
 ```powershell
 cd C:\Users\你的用户名\AppData\Roaming\Koishi\Desktop\data\instances\default
-node .yarn/releases/yarn-4.5.3.cjs add "koishi-plugin-hds-interlude@file:C:/路径/koishi-plugin-hds-interlude-2.2.0.tgz" --exact
+node .yarn/releases/yarn-4.5.3.cjs add "koishi-plugin-hds-interlude@file:C:/路径/koishi-plugin-hds-interlude-2.2.1.tgz" --exact
 ```
 
 安装完成后回到 Koishi Console，添加或启用 `hds-interlude`。

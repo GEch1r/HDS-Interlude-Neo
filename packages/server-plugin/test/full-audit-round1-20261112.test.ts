@@ -65,6 +65,7 @@ test('F01 production Console installation registers a directory with loadable JS
   const localRequire = Object.assign((name: string) => name === './rpc' ? { installConfigRpc: noop }
     : name === './config-center' ? { installConfigCenterRpc: noop }
     : name === './actions' ? { installActionsRpc: noop }
+    : name === './timeline' ? { installTimelineRpc: noop }
     : name === './pairing' ? { installGatewayPairingRpc: noop } : packagedRequire(name), { resolve: packagedRequire.resolve })
   const exports: any = {}
   runInNewContext(source, { exports, process: { ...process, env: { ...process.env, NODE_ENV: 'production' } }, require: localRequire, __dirname: resolve(root, 'src/console') })

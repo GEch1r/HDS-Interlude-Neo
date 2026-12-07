@@ -1,5 +1,9 @@
 # 更新记录
 
+## 2.2.1
+
+- 在 Koishi Console 的 **HDS Interlude** 工作台打开 **剧本时间线**（`/hdsi/timeline`），即可浏览完整叙事剧本、筛选与搜索条目、导出 Markdown。测试时，可在最新优先的第一页开启每 5 秒自动刷新。上述操作可直接在页面完成，无需运行 `interlude.timeline` 命令。
+
 ## 2.2.0
 
 - Koishi 控制台概览提供原生客户端配对二维码和配对码。

@@ -1,6 +1,6 @@
 {
   "name": "@hdsi/protocol",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "type": "module",
   "description": "Shared protocol definitions for HDSI Native Gateway and Multi-Platform Client",
   "main": "dist/index.js",

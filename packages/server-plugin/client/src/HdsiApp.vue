@@ -8,6 +8,7 @@ defineOptions({ name: 'HdsiApp' })
 
 const pages: Array<{ id: string, path: string, label: string, group: string, icon: string, badge?: string, component: Component }> = [
   { id: 'overview', path: '/hdsi/overview', label: '概览', group: '运行', icon: 'overview', component: defineAsyncComponent(() => import('./pages/OverviewPage.vue')) },
+  { id: 'timeline', path: '/hdsi/timeline', label: '剧本时间线', group: '运行', icon: 'timeline', component: defineAsyncComponent(() => import('./pages/TimelinePage.vue')) },
   { id: 'config-center', path: '/hdsi/config-center', label: '配置中心', group: '配置', icon: 'center', component: defineAsyncComponent(() => import('./pages/ConfigCenterPage.vue')) },
   { id: 'config', path: '/hdsi/config', label: '当前故事', group: '配置', icon: 'config', component: defineAsyncComponent(() => import('./pages/ConfigPage.vue')) },
   { id: 'desk', path: '/hdsi/desk', label: '考据案头', group: '观测', icon: 'desk', component: defineAsyncComponent(() => import('./pages/DeskPage.vue')) },
@@ -22,7 +23,7 @@ const activeId = computed(() => {
   return pages.some(p => p.id === first) ? first : 'overview'
 })
 
-const needsOverview = computed(() => !['config', 'config-center', 'actions'].includes(activeId.value))
+const needsOverview = computed(() => !['config', 'config-center', 'actions', 'timeline'].includes(activeId.value))
 const overview = ref<any>(null)
 const loading = ref(true)
 const failed = ref('')

@@ -1,5 +1,6 @@
 import { send } from '@koishijs/client'
 import type { GatewayPairingInfo, GatewayPairingRequest } from '../../src/console/pairing'
+import type { TimelineExportQuery, TimelineExportResult, TimelineListQuery, TimelineListResult } from '../../src/console/timeline'
 
 export type ConfigSection = 'story' | 'runtime' | 'research'
 
@@ -87,6 +88,12 @@ export const store = {
   /** unknown 分段人工核实（authority=3）。 */
   async verifyAction(id: string, outcome: 'delivered' | 'not-sent'): Promise<{ ok: boolean, changed: number, reason: string }> {
     return send('hdsi/actions/verify', { id, outcome })
+  },
+  async timelineList(query: TimelineListQuery): Promise<TimelineListResult> {
+    return send('hdsi/timeline/list', query)
+  },
+  async timelineExport(query: TimelineExportQuery): Promise<TimelineExportResult> {
+    return send('hdsi/timeline/export', query)
   },
 }
 
