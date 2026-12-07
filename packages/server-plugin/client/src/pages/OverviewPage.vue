@@ -1,10 +1,65 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { HdsiOverview } from '../../../src/console'
+import type { GatewayPairingInfo } from '../../../src/console/pairing'
 import DataRow from '../components/DataRow.vue'
+import { store } from '../store'
 
 defineOptions({ name: 'OverviewPage' })
 const props = defineProps<{ overview: any }>()
+const pairing = ref<GatewayPairingInfo>()
+const pairingBusy = ref(false)
+const pairingError = ref('')
+const address = ref('')
+const customAddress = ref('')
+const userId = ref('')
+const copied = ref(false)
+const selectedUrl = computed(() => address.value === 'custom' ? customAddress.value.trim() : address.value)
+const generated = computed(() => {
+  const info = pairing.value
+  return info?.serverUrl === selectedUrl.value.replace(/\/+$/, '') && info?.userId === userId.value ? info : undefined
+})
+
+async function loadPairing() {
+  if (pairingBusy.value) return
+  pairingBusy.value = true
+  pairingError.value = ''
+  copied.value = false
+  try {
+    const info = await store.gatewayPairingInfo({ serverUrl: selectedUrl.value || undefined, userId: userId.value || undefined })
+    pairing.value = info
+    if (!address.value && info.serverUrl) address.value = info.serverUrl
+    if (address.value === 'custom' && info.serverUrl) customAddress.value = info.serverUrl
+    if (!userId.value) userId.value = info.userId ?? info.users[0]?.userId ?? ''
+    pairingError.value = info.error || ''
+  } catch {
+    pairingError.value = '无法读取配对信息，请使用 Koishi 管理员账号。'
+  } finally {
+    pairingBusy.value = false
+  }
+}
+
+async function copyPairing() {
+  const code = generated.value?.pairingCode
+  if (!code) return
+  const field = document.createElement('textarea')
+  try {
+    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(code)
+    else {
+      field.value = code
+      field.style.position = 'fixed'
+      field.style.opacity = '0'
+      document.body.append(field)
+      field.select()
+      if (!document.execCommand('copy')) throw new Error()
+    }
+    copied.value = true
+  } catch {
+    pairingError.value = '自动复制失败，请选中配对码后手动复制。'
+  } finally {
+    field.remove()
+  }
+}
 const statusLabels: Record<string, string> = { active: '活动中', paused: '已暂停', archived: '已归档' }
 const rhythmLabels: Record<string, string> = { 'device-focus-chat': '查看聊天', 'device-focus-other': '使用设备', 'busy-work': '专注事务', 'busy-play': '投入娱乐', 'avaliable-relax': '放松空闲', 'avaliable-tense': '警觉空闲', 'rest-conscious': '清醒休息', 'rest-dazed': '朦胧休息', asleep: '睡眠', resting: '休息', occupied: '忙碌', available: '空闲', normal: '日常', active: '活跃', 'phone-focused': '关注消息', focused: '专注' }
 const rhythm = computed(() => rhythmLabels[props.overview?.story?.rhythm] ?? props.overview?.story?.rhythm ?? '未建立')
@@ -46,6 +101,45 @@ const SWITCH_INFO: Record<string, string> = {
       <div><span>私聊上下文</span><strong>{{ overview.density?.budgets?.private?.count ?? overview.density?.effectiveLimit ?? '—' }} <small>条</small></strong></div>
       <div><span>群聊上下文</span><strong>{{ overview.density?.budgets?.group?.count ?? '—' }} <small>条</small></strong></div>
     </div>
+    <section class="card pairing-card">
+      <h3><span class="sq" />原生客户端配对</h3>
+      <button v-if="!pairing" type="button" :disabled="pairingBusy" @click="loadPairing">打开配对</button>
+      <p v-else-if="!pairing.enabled">原生网关未启用。请在配置中心启用后重新打开概览。</p>
+      <div v-else class="pairing-grid">
+        <form class="pairing-form" @submit.prevent="loadPairing">
+          <p v-if="pairing.loopbackOnly" class="notice">
+            Koishi 仅监听本机地址 {{ pairing.host }}。手机通过局域网连接时，请将 Koishi 服务的 <code>host</code> 设为 <code>0.0.0.0</code> 并重启。
+          </p>
+          <label>连接地址
+            <select v-model="address" :disabled="pairingBusy" @change="copied = false">
+              <option v-for="candidate in pairing.candidates" :key="candidate.url" :value="candidate.url">
+                {{ candidate.url }}{{ candidate.reachable ? '' : '（当前监听不可达）' }}
+              </option>
+              <option value="custom">自定义 HTTPS 地址</option>
+            </select>
+          </label>
+          <label v-if="address === 'custom'">自定义地址
+            <input v-model="customAddress" type="url" placeholder="https://example.com" :disabled="pairingBusy" required @input="copied = false">
+          </label>
+          <label>用户 ID
+            <select v-model="userId" :disabled="pairingBusy" @change="copied = false">
+              <option v-for="user in pairing.users" :key="user.userId" :value="user.userId">
+                {{ user.userName ? `${user.userName} · ${user.userId}` : user.userId }}
+              </option>
+            </select>
+          </label>
+          <button type="submit" :disabled="pairingBusy || !selectedUrl">生成配对码</button>
+          <template v-if="generated?.pairingCode">
+            <label>配对码
+              <input :value="generated.pairingCode" readonly @focus="($event.target as HTMLInputElement).select()">
+            </label>
+            <button type="button" @click="copyPairing">{{ copied ? '已复制' : '复制配对码' }}</button>
+          </template>
+        </form>
+        <div v-if="generated?.qrSvg" class="pairing-qr" role="img" aria-label="客户端配对二维码" v-html="generated.qrSvg" />
+      </div>
+      <p v-if="pairingError" class="notice" role="status">{{ pairingError }}</p>
+    </section>
     <div class="overview-columns">
       <div class="overview-stack">
       <div class="card">
@@ -139,4 +233,14 @@ code { background: rgba(0,0,0,.25); padding: 1px 6px; font-family: 'Cascadia Cod
 .card h3 { font-size: 11.5px; opacity: .55; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
 .sq { width: 8px; height: 8px; background: #14b8a6; }
 .card:hover .sq { transform: rotate(45deg) scale(1.15); }
+.pairing-card { margin-bottom: 16px; }
+.pairing-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(160px, 224px); gap: 20px; align-items: center; }
+.pairing-form { display: grid; gap: 10px; align-items: start; justify-items: start; }
+.pairing-form label { display: grid; gap: 4px; width: 100%; max-width: 480px; font-size: 12px; }
+.pairing-card :is(input, select, button) { color: inherit; font: inherit; border: 1px solid var(--k-color-divider, #8885); border-radius: 6px; background: var(--k-card-bg, var(--bg1, transparent)); padding: 6px 9px; min-width: 0; }
+.pairing-card button { cursor: pointer; }
+.pairing-card button:disabled { cursor: default; opacity: .5; }
+.pairing-qr { background: white; width: 100%; max-width: 224px; border-radius: 8px; overflow: hidden; }
+.pairing-qr :deep(svg) { width: 100%; display: block; }
+@media (max-width: 560px) { .pairing-grid { grid-template-columns: minmax(0, 1fr); } }
 </style>

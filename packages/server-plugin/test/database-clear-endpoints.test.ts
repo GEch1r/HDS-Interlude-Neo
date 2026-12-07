@@ -58,18 +58,18 @@ function clearHost(ctx: Context) {
 test('clearDatabase removes endpoint registry and alias tables and resets in-memory snapshots', async () => {
   await sqlite(async ctx => {
     const host = clearHost(ctx)
-    const story = { id: 'character:onebot:101', platform: 'onebot', selfId: '101', userId: '', channelId: '',
+    const story = { id: 'character:onebot:bot-1001', platform: 'onebot', selfId: 'bot-1001', userId: '', channelId: '',
       status: 'active', setting: emptyStorySetting(), state: emptyStoryState(), cursorAt: now, createdAt: now, updatedAt: now }
     await ctx.database.create('interlude_story', story)
     await ctx.database.create('interlude_endpoint', { id: 'ep-1', ownerKind: 'story-role', ownerId: story.id,
-      accountKey: 'onebot:101', platform: 'onebot', selfId: '101', enabled: true, createdAt: now, updatedAt: now } as any)
+      accountKey: 'onebot:bot-1001', platform: 'onebot', selfId: 'bot-1001', enabled: true, createdAt: now, updatedAt: now } as any)
     await ctx.database.create('interlude_endpoint_state', { endpointId: 'ep-1', state: freshEndpointState('ep-1'), updatedAt: now } as any)
-    await ctx.database.create('interlude_story_alias', { aliasStoryId: 'character:onebot:101', canonicalStoryId: story.id,
+    await ctx.database.create('interlude_story_alias', { aliasStoryId: 'character:onebot:bot-1001', canonicalStoryId: story.id,
       reason: 'story-created', createdAt: now } as any)
     // 模拟清理前的运行时内存快照：注册表已就绪并持有行、告警去重集非空。
     host.endpointRows = [{ id: 'ep-1', ownerKind: 'story-role', enabled: true }]
-    host.storyAliasRows = [{ aliasStoryId: 'character:onebot:101', canonicalStoryId: story.id, reason: 'story-created', createdAt: now }]
-    host.storyAliasProblems.add('unknown-account:onebot:101')
+    host.storyAliasRows = [{ aliasStoryId: 'character:onebot:bot-1001', canonicalStoryId: story.id, reason: 'story-created', createdAt: now }]
+    host.storyAliasProblems.add('unknown-account:onebot:bot-1001')
     host.endpointRegistryReady = true
 
     const result = await host.clearDatabase()

@@ -101,7 +101,6 @@ test('P4 config center opens deliveryPolicy and urge; legacy agency has migratio
 
 import { formatLayeredLog, type CommunicationEventLog } from '../src/logging'
 import { cancelCommunicationAction, verifyCommunicationAction } from '../src/console/actions'
-import { DESKTOP_BRIDGE_CAPABILITIES } from '../src/desktop-bridge'
 
 test('P4.2 structured communication log takes precedence over regex classification and renders identity fields', () => {
   const communication: CommunicationEventLog = {
@@ -177,8 +176,4 @@ test('P4.2 verify rewrites only unknown segments with manual reasons', async () 
   assert.equal(updates[0].reason, 'manual-verified-delivered')
   const notSent = await verifyCommunicationAction(host, 'c9:e9', 'not-sent')
   assert.equal(notSent.changed, 0, 'no unknown segments left to verify')
-})
-
-test('P4.2 desktop bridge declares communication-actions-v1', () => {
-  assert.ok((DESKTOP_BRIDGE_CAPABILITIES as readonly string[]).includes('communication-actions-v1'))
 })

@@ -2,9 +2,8 @@ import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import test from 'node:test'
 import { InterludeService } from '../src/service'
-import { DEFAULT_QZONE_CONFIG } from '../src/qzone'
 
-const story = { id: 's', status: 'active', platform: 'onebot', selfId: '42', setting: { world: '', location: '' } }
+const story = { id: 's', status: 'active', platform: 'hdsi', selfId: '42', setting: { world: '', location: '' } }
 const tick = () => new Promise<void>(resolve => setImmediate(resolve))
 function deferred<T = void>() {
   let resolve!: (value: T) => void
@@ -27,45 +26,32 @@ function hostFor(input: Record<string, unknown> = {}) {
   return { host, reset: () => { generation++ } }
 }
 
-test('native deferred Qzone timeout leaves the story queue free and does not retry a possibly sent post', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  const entered = deferred(), remote = deferred<object>()
-  const intent = { id: 1, type: 'qzone-action', status: 'pending', payload: { action: 'post', content: 'test' } }
-  const audit: Array<Record<string, unknown>> = [], entries: unknown[] = []
-  let sends = 0, advances = 0
+test('native deferred Moments claims the intent once and releases the story queue during publishing', async () => {
+  const entered = deferred(), publish = deferred()
+  const intent = { id: 1, type: 'moments-action', status: 'pending', payload: { action: 'post', content: 'Example moment' } }
+  let publishes = 0
   const { host } = hostFor({
-    qzoneRuntime: { ...DEFAULT_QZONE_CONFIG, enabled: true },
-    endpointRows: [{ id: 'role', ownerId: 's', ownerKind: 'story-role', enabled: true, accountKey: 'onebot:42', platform: 'onebot', selfId: '42' }],
-    ensureEndpointRegistry: async () => {},
-    ctx: { bots: [{ platform: 'onebot', selfId: '42', internal: { _request: () => {
-      sends++; entered.resolve(); return remote.promise
-    } } }] },
-    dbGet: async (table: string, query: any) => table === 'interlude_intent' && intent.status === 'pending'
-      && (query.id === intent.id || query.type === 'qzone-action') ? [intent] : table === 'interlude_qzone_post' ? audit : [],
-    dbSet: async (table: string, _query: any, patch: object) => Object.assign(table === 'interlude_intent' ? intent : audit[0], patch),
-    dbCreate: async (_table: string, draft: object) => { const row = { ...draft, id: 1 }; audit.push(row); return row },
-    appendEntry: async (...args: unknown[]) => { entries.push(args) },
-    advanceUnlocked: async () => { advances++; return [] },
+    nativeGateway: { publishCharacterMoment: async (storyId: string, draft: { content: string }) => {
+      assert.equal(storyId, story.id)
+      assert.equal(draft.content, 'Example moment')
+      publishes++
+      entered.resolve()
+      await publish.promise
+    } },
+    dbGet: async (table: string, query: any) => table === 'interlude_intent'
+      && intent.status === 'pending' && query.type?.$in?.includes(intent.type) ? [intent] : [],
+    dbSet: async (_table: string, _query: unknown, patch: object) => Object.assign(intent, patch),
   })
-  let finished = false
-  const sweep = host.advanceStory(story, false).then(() => { finished = true })
-  await entered.promise
+  const sweep = () => host.runDeferredAdvanceWork(story.id, new Date(), host.taskGeneration(story.id))
+  const processing = sweep()
+  await Promise.race([entered.promise, processing.then(() => assert.fail('Moments did not reach the gateway'))])
   assert.equal(intent.status, 'completed')
-  assert.equal(await host.serial(story.id, async () => 'incoming can run'), 'incoming can run')
-  assert.equal(finished, false)
-  const duplicate = await host.runDeferredAdvanceWork(story.id, new Date(), host.taskGeneration(story.id))
-  assert.equal(duplicate, false)
-  t.mock.timers.tick(30_000)
-  await sweep
-  assert.equal(advances, 1)
-  assert.equal(audit[0].status, 'unknown')
-  assert.deepEqual(entries, [])
-  remote.resolve({ status: 'ok', data: { tid: 'late' } })
-  await tick()
-  await host.advanceStory(story, true)
-  assert.equal(sends, 1)
-  assert.equal(audit[0].status, 'unknown')
-  assert.deepEqual(entries, [])
+  assert.equal(await host.serial(story.id, async () => 'available'), 'available')
+  assert.equal(await sweep(), false)
+  publish.resolve()
+  assert.equal(await processing, true)
+  assert.equal(await sweep(), false)
+  assert.equal(publishes, 1)
 })
 
 test('deferred web read runs outside the story queue; a reset rejects the old result', async () => {

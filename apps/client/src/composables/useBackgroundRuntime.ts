@@ -1,14 +1,19 @@
 import { invoke } from '@tauri-apps/api/core'
 import { onMounted, onScopeDispose, reactive, ref, watch } from 'vue'
 
-interface AndroidHost {
+export type NotificationTarget = 'chat' | 'moments'
+
+export interface AndroidHost {
+  navigationReady?(): void
+  isForeground?(): boolean
+  ensureAudioPermission?(): boolean
   setKeepAliveEnabled(enabled: boolean): boolean
   isKeepAliveEnabled(): boolean
   isKeepAliveRunning(): boolean
   moveToBackground(): void
   isIgnoringBatteryOptimizations(): boolean
   requestIgnoreBatteryOptimizations(): void
-  postMessageNotification(sender: string, content: string): void
+  postMessageNotification(sender: string, content: string, target: NotificationTarget): void
 }
 
 interface BackgroundPreferences {
@@ -125,20 +130,25 @@ export function useBackgroundRuntime() {
     }
   }
 
-  function notifyIfBackground(sender: string, text: string) {
+  function isForeground() {
+    return !document.hidden && (android?.isForeground?.() ?? document.hasFocus())
+  }
+
+  function notifyIfBackground(sender: string, text: string, target: NotificationTarget = 'chat') {
     if (!preferences.backgroundNotifications) return
     // The native host checks actual activity or window state, including a hidden tray window.
-    if (runtime.value !== 'web' && hasTauri) {
-      void invoke('notify_incoming_message', { sender, preview: text }).catch(cause => {
+    if (hasTauri) {
+      void invoke('notify_incoming_message', { sender, preview: text, target }).catch(cause => {
         console.warn('HDSI background notification failed', cause)
       })
     } else if (android) {
-      android.postMessageNotification(sender, text)
-    } else if (document.hidden && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      android.postMessageNotification(sender, text, target)
+    } else if (!isForeground() && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
       try {
         const notification = new Notification(sender, { body: text })
         notification.onclick = () => {
           window.focus()
+          window.dispatchEvent(new CustomEvent('hdsi-navigate-target', { detail: target }))
           notification.close()
         }
       } catch (cause) {
@@ -150,6 +160,6 @@ export function useBackgroundRuntime() {
   return {
     runtime, preferences, batteryUnrestricted, keepAliveRunning, error, webNotificationPermission,
     minimizeWindow, enterBackground, requestBatteryUnrestricted, refreshBatteryStatus,
-    requestWebNotifications, notifyIfBackground,
+    requestWebNotifications, notifyIfBackground, isForeground, android,
   }
 }

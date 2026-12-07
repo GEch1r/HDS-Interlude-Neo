@@ -1,4 +1,5 @@
 import { send } from '@koishijs/client'
+import type { GatewayPairingInfo, GatewayPairingRequest } from '../../src/console/pairing'
 
 export type ConfigSection = 'story' | 'runtime' | 'research'
 
@@ -50,6 +51,9 @@ export const store = {
   /** 拉取 hdsi-overview DataService 快照。 */
   async overview(): Promise<any> {
     return send('hdsi-overview/get')
+  },
+  async gatewayPairingInfo(request: GatewayPairingRequest = {}): Promise<GatewayPairingInfo> {
+    return send('hdsi/gateway/pairing-info', request)
   },
   /** 读取一节配置（authority=1）。无活跃故事时 story 节返回空 values。 */
   async readConfig(section: ConfigSection): Promise<ConfigReadResult> {

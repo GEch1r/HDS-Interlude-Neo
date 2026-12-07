@@ -66,9 +66,9 @@ test('derive functions project legacy single-endpoint shapes without inventing i
   const user = deriveParticipantUserEndpoint({ id: 'p1', platform: 'onebot', selfId: '100', userId: '200' }, NOW)
   assert.equal(user.conversationKind, 'private')
   assert.equal(user.userId, '200')
-  const group = deriveGroupEndpoint({ id: 's1', platform: 'onebot', selfId: '100' }, { groupId: '201' }, NOW)
+  const group = deriveGroupEndpoint({ id: 's1', platform: 'onebot', selfId: '100' }, { groupId: 'group-1001' }, NOW)
   assert.equal(group.ownerKind, 'group')
-  assert.equal(group.ownerId, '201')
+  assert.equal(group.ownerId, 'group-1001')
   assert.equal(group.conversationKind, 'group')
 })
 
@@ -189,15 +189,11 @@ test('M1a migration derives endpoints that resolve identically to legacy fields'
   ;(svc as any).ensureEndpointRegistry = proto.ensureEndpointRegistry.bind(svc)
   ;(svc as any).recordStoryAlias = proto.recordStoryAlias.bind(svc)
   ;(svc as any).reconcileEndpointRegistry = proto.reconcileEndpointRegistry.bind(svc)
-  ;(svc as any).backfillQzoneEndpointIds = proto.backfillQzoneEndpointIds.bind(svc)
   const priv = (InterludeService.prototype as unknown as { resolveInboundEndpointFor: Function })
   // 首次解析触发幂等迁移
   const hit = await priv.resolveInboundEndpointFor.call(svc, { platform: 'onebot', selfId: '100', userId: '200' })
   assert.equal(hit.roleEndpoint.ownerId, 's1', '角色端点归属 = 旧 story.id')
   assert.equal(hit.userEndpoint!.ownerId, 'p1', '用户端点归属 = 旧 participant.id')
-  // 群端点来自群规则派生
-  const groupHit = await priv.resolveInboundEndpointFor.call(svc, { platform: 'onebot', selfId: '100', groupId: '777' })
-  assert.equal(groupHit.groupEndpoint!.ownerId, '777')
   // 等价性：旧字段能推出的归属，解析层逐一命中；陌生账号回落 undefined
   assert.equal(await priv.resolveInboundEndpointFor.call(svc, { platform: 'onebot', selfId: '404', userId: '200' }), undefined)
   // 幂等：再次触达不重复建行
@@ -240,35 +236,16 @@ test('findBotForParticipant resolves via registry with legacy equivalence and dr
   assert.equal(warnings.length, 1, '同一漂移只告警一次')
 })
 
-test('canHandleStory whitelist judgment uses the registry-resolved account', async () => {
-  const proto = InterludeService.prototype as unknown as Record<string, Function>
-  const userRow = row({ ownerKind: 'story-role', ownerId: 's1', accountKey: 'onebot:100', selfId: '100' })
-  const svc = {
-    config: { onebot: { enabled: true, botAccounts: [{ qq: '100', label: '', enabled: true }] } },
-    endpointRegistryReady: true,
-    endpointRows: [userRow],
-    endpointDriftWarned: new Set<string>(),
-    reportStandalone: () => {},
-  }
-  ;(svc as any).endpointAddressSync = proto.endpointAddressSync.bind(svc)
-  const story = { id: 's1', platform: 'onebot', selfId: '100' }
-  assert.equal(proto.canHandleStory.call(svc, story), true)
-  // 注册表漂移到未白名单账号 → 以注册表为准判定为不可处理
-  const drifted = row({ ownerKind: 'story-role', ownerId: 's1', accountKey: 'onebot:999', selfId: '999' })
-  ;(svc as any).endpointRows = [drifted]
-  assert.equal(proto.canHandleStory.call(svc, story), false)
-})
-
 // ── M2 验收测试（§1.2/§1.3/§1.4）────────────────────────────────────────────
 
-test('M2-1.4: channelKindForAccount 按注册表判别，未注册默认 qq', async () => {
+test('M2-1.4: channelKindForAccount 按注册表判别，未注册默认 hdsi', async () => {
   const { channelKindForAccount } = await import('../src/endpoints')
   const qq = row({ ownerKind: 'story-role', ownerId: 's1', accountKey: 'onebot:100', selfId: '100' })
   const wx = row({ ownerKind: 'story-role', ownerId: 's2', accountKey: 'onebot:200', selfId: '200', channelKind: 'wechat' as never })
   const rows = [qq, wx]
   assert.equal(channelKindForAccount(rows, 'onebot:100'), 'qq')
   assert.equal(channelKindForAccount(rows, 'onebot:200'), 'wechat')
-  assert.equal(channelKindForAccount(rows, 'onebot:999'), 'qq', '未注册默认 qq')
+  assert.equal(channelKindForAccount(rows, 'onebot:999'), 'hdsi', '未注册默认 hdsi')
 })
 
 test('M2-1.3: recordSource 追加端点并按接收序号排序', async () => {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { InterludeService } from '../src/service'
-import { OneBotAdapter } from '../src/platform/onebot-adapter'
+import { NativePlatformAdapter } from '../src/platform/native-adapter'
 
 /** 回归：issue hdsi-issue-urge-density-decay-deadlock-20261029（rc58 报告）。
  * Bug 2（死锁主因）：群消息接收路径曾无条件重置 nextAdvanceAt，且发生在
@@ -13,7 +13,7 @@ import { OneBotAdapter } from '../src/platform/onebot-adapter'
 const methods = InterludeService.prototype as any
 
 function groupReceiveHost(rule: Record<string, unknown>) {
-  const story = { id: 's1', status: 'active', selfId: '10001', platform: 'onebot', state: {}, setting: { character: { name: '主角' } } }
+  const story = { id: 's1', status: 'active', selfId: '10001', platform: 'hdsi', state: {}, setting: { character: { name: '主角' } } }
   const pauses: number[] = []
   const host: Record<string, any> = {
     config: { runtime: {} },
@@ -40,7 +40,7 @@ function groupReceiveHost(rule: Record<string, unknown>) {
 }
 
 const groupSession = (patch: Record<string, unknown> = {}) => ({
-  platform: 'onebot', selfId: '10001', userId: '20002', channelId: 'group:123',
+  platform: 'hdsi', selfId: '10001', userId: '20002', channelId: 'group:123',
   messageId: 'm-1', content: '闲聊', timestamp: undefined, type: 'message', ...patch,
 } as any)
 
@@ -63,7 +63,7 @@ function flushHarness(ruleOverrides: Record<string, unknown> = {}, turnOverrides
   const order: string[] = []
   const rule = { groupId: '100', contextLimit: 20, willingnessPreset: 'custom', willingness: { enabled: true, threshold: 999, baseGain: 0, probabilityAmplifier: 0 }, ...ruleOverrides }
   const message = { speaker: '成员', content: '闲聊' }
-  const turn = { storyId: 's', groupId: '100', rule, channelId: 'group:100', latestHandle: { platform: 'onebot', channelId: 'group:100', selfId: '1' }, messages: [message], revision: 1, ...turnOverrides }
+  const turn = { storyId: 's', groupId: '100', rule, channelId: 'group:100', latestHandle: { platform: 'hdsi', channelId: 'group:100', selfId: '1' }, messages: [message], revision: 1, ...turnOverrides }
   Object.assign(service, {
     bufferedGroupTurns: new Map([['s:100', turn]]), turnEngine: { turns: new Map(), narrating: new Set() }, groupWillingness: new Map(),
     config: { runtime: {} }, getStory: async () => ({ id: 's', status: 'active' }),
@@ -78,7 +78,7 @@ function flushHarness(ruleOverrides: Record<string, unknown> = {}, turnOverrides
     jevGatePassiveResearch: async () => {},
     tryDecide: async () => { order.push('decide'); return { decision: {}, succeeded: false } },
   })
-  Object.defineProperty(service, 'platformPort', { value: new OneBotAdapter(service), configurable: true })
+  Object.defineProperty(service, 'platformPort', { value: new NativePlatformAdapter(service), configurable: true })
   return { service, order }
 }
 

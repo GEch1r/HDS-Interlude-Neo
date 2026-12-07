@@ -20,7 +20,7 @@ import type { PlatformAdapter } from './platform/adapter'
 import { NativePlatformAdapter } from './platform/native-adapter'
 import type { HdsiNativeGateway, NativeGatewayConfig } from './gateway/native-gateway'
 import { EnvironmentObservationCoordinator, type EnvironmentObservationConfig, type EnvironmentObservationContext } from './environment-observation'
-import { momentsIntentFromPayload, resolveMomentsConfig, type MomentsConfig } from './moments'
+import { evaluateMomentsCadence, momentsIntentFromPayload, resolveMomentsConfig, type MomentPostRow, type MomentsConfig } from './moments'
 import { describeHttpError } from './http-proxy'
 import { createScheduler, type Scheduler } from './scheduler'
 import { UrgeConfig, resolveUrgeConfig, normalizeUrgeState, urgeUserEvent, planUrge, commitUrge, type UrgeRhythmInput } from './urge'
@@ -1617,9 +1617,15 @@ export class InterludeService extends Service {
     return !!group?.enabled
   }
 
+  // Neo has no configured group routes. Explicit rules let the group engine
+  // use the same eligibility check for narrative targets and delivery.
+  groupRules(): GroupChatRule[] {
+    return []
+  }
+
   groupRule(groupId: string) {
     const normalized = normalizeGroupId(groupId)
-    const found = (([] as GroupChatRule[])).find((group: any) => group.enabled !== false && normalizeGroupId(group.groupId) === normalized) as GroupChatRule | undefined
+    const found = this.groupRules().find(group => group.enabled !== false && normalizeGroupId(group.groupId) === normalized)
     if (!found) return undefined
     const base = normalizeWillingnessPreset(found)
     return { ...base, ...resolveGroupDimensions(base) }
@@ -2308,7 +2314,7 @@ export class InterludeService extends Service {
     await this.purgeTable('interlude_seeded_event', { storyId }, { status: 'expired', summary: '[管理员已删除世界事件]', sourcePayload: {}, subjects: [] })
     // Space audit and experimental works share the story's content lifetime.
     // The global directory-backed sticker library remains reusable across resets.
-    for (const table of ['interlude_work'] as const) {
+    for (const table of ['interlude_moment_post', 'interlude_work'] as const) {
       await this.purgeTable(table, { storyId }, (row: Record<string, any>) => cleanupPayload(table, row))
     }
     // 长线催化器随故事清理:此前 guidance/progress 不在清单里,reset 后旧"直觉"
@@ -2809,7 +2815,7 @@ export class InterludeService extends Service {
     }
   }
 
-  private get stickerConfig(): StickerLibraryConfig {
+  get stickerConfig(): StickerLibraryConfig {
     if (this.cachedStickerConfig) return this.cachedStickerConfig
     const configured = this.config.stickers
     return this.cachedStickerConfig = {
@@ -3329,7 +3335,7 @@ export class InterludeService extends Service {
   attentionWordState(story: InterludeStory): AttentionWordState {
     const existing = (decodeStoryState(story.state).extensions?.attention as AttentionWordState | undefined)
     if (existing?.version === 1) return existing
-    const manual = (([] as GroupChatRule[])).flatMap((rule: any) => rule.willingness?.keywords ?? []).map(String)
+    const manual = (this.groupRules?.() ?? []).flatMap((rule: any) => rule.willingness?.keywords ?? []).map(String)
     return bootstrapAttentionWords(story.setting as any, manual)
   }
 
@@ -3579,7 +3585,7 @@ export class InterludeService extends Service {
   private async groupBackgroundForAdvance(story: InterludeStory): Promise<{ sections: GroupBackgroundSection[], coverage: GroupBackgroundCoverage } | undefined> {
     // I-6b 后台参与维度：off 不进背景通道，background/active 均进（数据密度
     // 由采集维度天然决定——directed 采集的群只有定向消息可呈现）。
-    const rules = (([] as GroupChatRule[])).filter((rule: any) => rule.enabled !== false && resolveGroupDimensions(rule).backgroundParticipation !== 'off')
+    const rules = (this.groupRules?.() ?? []).filter((rule: any) => rule.enabled !== false && resolveGroupDimensions(rule).backgroundParticipation !== 'off')
     if (!rules.length) return undefined
     // F1 修正：readGroupBackgroundWatermarks 收完整状态对象（读 value.extensions.
     // groupBackground.watermarks）——此前误传 extensions 袋导致恒空，已覆盖消息
@@ -4015,7 +4021,7 @@ export class InterludeService extends Service {
     const availableGroupTargets = this.sharedStoryConfig.allowCrossConversationMessages
       && !groupContext && (phase === 'user-message' || phase === 'advance' && advanceCanContact && !this.agencyConfig.enabled)
       // I-6b：主动群发目标 = 后台参与 active 档（mention-only 旧映射 off，不再作为主动目标）。
-      ? activeProactiveGroupTargets(([] as GroupChatRule[]))
+      ? activeProactiveGroupTargets(this.groupRules?.() ?? [])
         .map(({ groupId, label }) => ({ participantId: `group:${groupId}`, groupId, label }))
       : []
     const endpointSelection = this.narrativeEndpointSelection(story, allParticipants, availableGroupTargets)
@@ -4023,7 +4029,7 @@ export class InterludeService extends Service {
       ? 'disabled' as const : phase === 'user-message' && participant && !groupContext ? this.browserConfig.mode : 'deferred-only' as const
     // 合约自动拼装：一次窗口扫描按"配置 OR 数据"判定功能板块去留；开关关闭时
     // 不发送信号对象，系统合约回退到完整原样。
-    const anyGroupEnabled = (([] as GroupChatRule[])).some(group => group.enabled !== false && normalizeGroupId(group.groupId))
+    const anyGroupEnabled = (this.groupRules?.() ?? []).some(group => group.enabled !== false && normalizeGroupId(group.groupId))
     let windowHasGroupEntries = false
     let windowHasAdminNotes = false
     let windowHasWorldEventEntries = false
@@ -4042,7 +4048,7 @@ export class InterludeService extends Service {
       : ''
     const momentsCfg = resolveMomentsConfig(this.config.moments)
     const contractFeatures = this.config.model.specializationAutoTrim === false ? undefined : resolveNarrativeContractFeatures({
-      momentsEnabled: momentsCfg.enabled && momentsCfg.characterCanPost,
+      momentsEnabled: momentsCfg.enabled,
       pendingMomentsIntents: visibleDueIntents.some((intent: any) => intent.type === 'moments-action' || intent.type === 'qzone-action'),
       windowHasMomentsEntries,
       groupTargetsPresent: availableGroupTargets.length > 0,
@@ -4536,7 +4542,7 @@ export class InterludeService extends Service {
     }
     const allParticipants = await this.participants(story.id)
     const permittedParticipantIds = new Set(allParticipants.filter(item => this.canHandleParticipant(item)).map(item => item.id))
-    const permittedGroupIds = new Set(activeProactiveGroupTargets(([] as GroupChatRule[])).map(({ groupId }) => groupId))
+    const permittedGroupIds = new Set(activeProactiveGroupTargets(this.groupRules?.() ?? []).map(({ groupId }) => groupId))
     const refreshContinuity = this.shouldRefreshContinuity(story, phase)
     let decision = normalizeDecision(
       raw, from, now, permitMessages, this.effectiveUrgeRuntime, this.sharedStoryConfig,
@@ -5830,20 +5836,43 @@ export class InterludeService extends Service {
    * marks the future plan complete regardless of success. A failed browser is
    * still an event (the character could not access the page), but it never
    * blocks later dialogue or background life updates. */
+  private momentsIntentQueue = new Map<string, Promise<void>>()
+
   async executeMomentsIntent(story: InterludeStory, intent: NarrativeIntent, now: Date) {
+    const queue = this.momentsIntentQueue ??= new Map()
+    const previous = queue.get(story.id) ?? Promise.resolve()
+    const current = previous.catch(() => {}).then(() => this.executeMomentsIntentUnlocked(story, intent, now))
+    queue.set(story.id, current)
+    try {
+      await current
+    } finally {
+      if (queue.get(story.id) === current) queue.delete(story.id)
+    }
+  }
+
+  private async executeMomentsIntentUnlocked(story: InterludeStory, intent: NarrativeIntent, now: Date) {
     const cfg = resolveMomentsConfig(this.config.moments)
     await this.dbSet('interlude_intent', { id: intent.id, storyId: story.id }, { status: 'completed', updatedAt: now })
     if (!cfg.enabled || !this.nativeGateway) return
     const req = momentsIntentFromPayload(intent.payload)
     if (!req) return
     try {
+      const rows = await this.dbGet('interlude_moment_post', {
+        storyId: story.id,
+        $or: [
+          { createdAt: { $gt: new Date(now.getTime() - 24 * Time.hour) } },
+          { updatedAt: { $gt: new Date(now.getTime() - 24 * Time.hour) } },
+          ...(req.postId ? [{ postId: req.postId }] : []),
+        ],
+      }) as MomentPostRow[]
+      if (!evaluateMomentsCadence(rows, req, cfg, this.nativeGateway.selfId, now).allowed) return
       if (req.action === 'post') {
-        if (!cfg.characterCanPost || !req.content) return
-        await this.nativeGateway.publishCharacterMoment(story.id, { content: req.content, visibility: req.visibility })
+        if (!req.content) return
+        await this.nativeGateway.publishCharacterMoment(story.id, { content: req.content, visibility: req.visibility }, now)
       } else if (req.action === 'like' && req.postId) {
-        await this.nativeGateway.interactCharacterOnMoment(story.id, 'like', req.postId)
+        await this.nativeGateway.interactCharacterOnMoment(story.id, 'like', req.postId, undefined, now)
       } else if (req.action === 'comment' && req.postId && req.content) {
-        await this.nativeGateway.interactCharacterOnMoment(story.id, 'comment', req.postId, req.content)
+        await this.nativeGateway.interactCharacterOnMoment(story.id, 'comment', req.postId, req.content, now)
       }
     } catch (err) {
       this.report('warn', story, 'intent-due', '执行空间动态意图失败 错误=%s', err)

@@ -2,7 +2,7 @@
  *
  * 安全铁律(与站点 core.mjs 同源):预设只允许携带白名单分区,任何连接类
  * 字段(apiKey/endpoint/proxyAgent/extraHeaders)在拉取后立即被深度剔除;
- * model 与 onebot 永不出现在应用范围内。站点已清洗过一次,插件侧再清洗
+ * model 与 nativeGateway 永不出现在应用范围内。站点已清洗过一次,插件侧再清洗
  * 一次,构成纵深防御——不信任任何一端的清洗是完备的。
  *
  * 应用语义:
@@ -22,12 +22,12 @@ import { HDS_INTERLUDE_VERSION } from './meta'
 export const SHARE_SECTIONS = [
   'storyDefaults', 'runtime', 'urge', 'schedulePreplan', 'timelineDirector', 'agency',
   'chatActions', 'stickers', 'sharedStory', 'memory', 'alterSystem', 'browser',
-  'worldSeeder', 'weather', 'longHorizon', 'blindMode', 'logging',
+  'worldSeeder', 'weather', 'longHorizon', 'blindMode', 'logging', 'moments',
 ] as const
 export type ShareSection = typeof SHARE_SECTIONS[number]
 
 /** 分区内部绝不允许出现的字段名(深度扫描)。 */
-const FORBIDDEN_FIELDS = /^(apiKey|endpoint|extraHeaders|proxyAgent|deliveryBaseUrl|priceInput|priceOutput|priceCachedInput)$/i
+const FORBIDDEN_FIELDS = /^(apiKey|endpoint|extraHeaders|proxyAgent|deliveryBaseUrl|priceInput|priceOutput|priceCachedInput|secret|token|authToken|accessToken|refreshToken|password|authorization)$/i
 const isPlainObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
 
 /** 插件侧二次清洗:只保留白名单分区,深度剔除连接类字段。 */
@@ -39,7 +39,7 @@ export function sanitizeSharePayload(raw: unknown): { preset: Record<string, unk
     if (!isPlainObject(value)) return value
     const out: Record<string, unknown> = {}
     for (const [key, val] of Object.entries(value)) {
-      if (FORBIDDEN_FIELDS.test(key) || /^(secret|token|password|authorization)$/i.test(key)) {
+      if (FORBIDDEN_FIELDS.test(key)) {
         removed.push(`${path}.${key}`)
         continue
       }

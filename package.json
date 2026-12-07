@@ -1,17 +1,7 @@
 {
   "name": "hdsi-neo-workspace",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
-  "license": "AGPL-3.0",
-  "packageManager": "pnpm@10.21.0",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/GEch1r/HDS-Interlude-Neo.git"
-  },
-  "homepage": "https://github.com/GEch1r/HDS-Interlude-Neo#readme",
-  "bugs": {
-    "url": "https://github.com/GEch1r/HDS-Interlude-Neo/issues"
-  },
   "description": "HDSI Neo Monorepo: Native Protocol + Koishi Narrative Engine + Multi-platform Vue 3 / Tauri v2 Client",
   "scripts": {
     "release": "powershell -ExecutionPolicy Bypass -File scripts/build-release.ps1",
@@ -25,5 +15,15 @@
     "tauri:build": "pnpm --filter @hdsi/client tauri build",
     "typecheck": "pnpm --filter @hdsi/protocol typecheck && pnpm --filter koishi-plugin-hds-interlude typecheck && pnpm --filter @hdsi/client typecheck",
     "test:plugin": "pnpm --filter koishi-plugin-hds-interlude test"
-  }
+  },
+  "license": "AGPL-3.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GEch1r/HDS-Interlude-Neo.git"
+  },
+  "homepage": "https://github.com/GEch1r/HDS-Interlude-Neo#readme",
+  "bugs": {
+    "url": "https://github.com/GEch1r/HDS-Interlude-Neo/issues"
+  },
+  "packageManager": "pnpm@10.21.0"
 }

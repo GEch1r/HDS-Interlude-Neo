@@ -1,4 +1,4 @@
-# HDS-Interlude Neo 2.1.0
+# HDS-Interlude Neo 2.2.0
 
 > **修改声明 · 2026-11-30 公开源码快照**
 >

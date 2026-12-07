@@ -93,7 +93,7 @@ export async function fetchNativeAudio(svc: any, source: string, _session?: Sess
     const resolved = await svc.nativeGateway?.resolveMediaBytes(mediaId)
     if (!resolved || !resolved.bytes.length) return undefined
     if (resolved.bytes.length > config.maxFileSizeMB * 1024 * 1024) return undefined
-    const format = guessAudioFormat(resolved.bytes, resolved.name) || config.outFormat || 'mp3'
+    const format = resolved.mime === 'audio/webm' ? 'webm' : guessAudioFormat(resolved.bytes, resolved.name) || config.outFormat || 'mp3'
     return { format, base64: resolved.bytes.toString('base64') }
   }
   if (value.startsWith('file-url:')) {

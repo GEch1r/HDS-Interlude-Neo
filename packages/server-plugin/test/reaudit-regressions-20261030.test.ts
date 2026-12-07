@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { InterludeService } from '../src/service'
 import { createTurnEngine } from '../src/turn-engine'
-import { OneBotAdapter } from '../src/platform/onebot-adapter'
+import { NativePlatformAdapter } from '../src/platform/native-adapter'
 import { runResearchTask, ResearchModelCaller, ResearchHttpClientLike } from '../src/research/runner'
 import { ResearchToolRegistry } from '../src/research/tools'
 import { ResearchDesk, resolveResearchConfig } from '../src/research/desk'
@@ -14,12 +14,12 @@ import type { ProviderConfig } from '../src/narrator'
 
 function groupExecutorHost() {
   const service: any = Object.create(InterludeService.prototype)
-  const sessionA = { platform: 'onebot', channelId: 'group:100', selfId: 'bot-a', bot: { getImage: async () => ({}) } } as any
-  const sessionB = { platform: 'onebot', channelId: 'group:100', selfId: 'bot-b', bot: { getImage: async () => ({}) } } as any
+  const sessionA = { platform: 'hdsi', channelId: 'group:100', selfId: 'bot-a', bot: { getImage: async () => ({}) } } as any
+  const sessionB = { platform: 'hdsi', channelId: 'group:100', selfId: 'bot-b', bot: { getImage: async () => ({}) } } as any
   const rule = { groupId: '100', contextLimit: 20 } as any
   const turn = {
     storyId: 's', groupId: '100', rule, channelId: 'group:100',
-    latestHandle: { platform: 'onebot', channelId: 'group:100', selfId: 'bot-a' },
+    latestHandle: { platform: 'hdsi', channelId: 'group:100', selfId: 'bot-a' },
     messages: [{ speaker: '成员', content: '看这张老图' }], revision: 1, mentionedBot: false,
   } as any
   const hostCalls: Array<{ table?: string, session?: unknown, method: string }> = []
@@ -62,14 +62,14 @@ function groupExecutorHost() {
     scheduleCompaction: () => {},
     report: () => {}, reportOperation: () => {}, reportStandalone: () => {},
   })
-  Object.defineProperty(service, 'platformPort', { value: new OneBotAdapter(service), configurable: true })
+  Object.defineProperty(service, 'platformPort', { value: new NativePlatformAdapter(service), configurable: true })
   return { service, turn, sessionA, sessionB, hostCalls }
 }
 
 test('R1 历史图片经端口：宿主收到 Session 身份，模型拿到 1 张历史图片', async () => {
   const { service, sessionA, hostCalls } = groupExecutorHost()
   // 群回合开始前登记 A 会话（模拟 bufferGroupMessage 的 adoptSession 路径）
-  service.platformPort.rememberSession({ platform: 'onebot', channelId: 'group:100', selfId: 'bot-a' }, sessionA)
+  service.platformPort.rememberSession({ platform: 'hdsi', channelId: 'group:100', selfId: 'bot-a' }, sessionA)
   await service.flushGroupTurn('s:100', 1)
   const histCall = hostCalls.find(call => call.method === 'historicalImages')
   assert.ok(histCall, '历史图片必须经宿主调用')
@@ -82,17 +82,17 @@ test('R1 历史图片经端口：宿主收到 Session 身份，模型拿到 1 �
 
 test('R4 activeHandle 快照：A 启动回合、B 在模型期间入站，行动仍用 A 会话', async () => {
   const { service, turn, sessionA, sessionB, hostCalls } = groupExecutorHost()
-  service.platformPort.rememberSession({ platform: 'onebot', channelId: 'group:100', selfId: 'bot-a' }, sessionA)
+  service.platformPort.rememberSession({ platform: 'hdsi', channelId: 'group:100', selfId: 'bot-a' }, sessionA)
   const originalTryDecide = service.tryDecide
   service.tryDecide = async (...args: any[]) => {
     // 模拟模型在途：B 的新消息更新了 turn.latestHandle（为下一批服务）
-    turn.latestHandle = { platform: 'onebot', channelId: 'group:100', selfId: 'bot-b' }
+    turn.latestHandle = { platform: 'hdsi', channelId: 'group:100', selfId: 'bot-b' }
     service.platformPort.rememberSession(turn.latestHandle, sessionB)
     return originalTryDecide(...args)
   }
   // 让决策产生原生表情，走 sendNativeFace 路径验证账号
   service.tryDecide = async () => {
-    turn.latestHandle = { platform: 'onebot', channelId: 'group:100', selfId: 'bot-b' }
+    turn.latestHandle = { platform: 'hdsi', channelId: 'group:100', selfId: 'bot-b' }
     service.platformPort.rememberSession(turn.latestHandle, sessionB)
     return {
       decision: { nativeFace: { semantic: 'smile' }, groupReply: { mode: 'immediate', content: '好' } },
@@ -110,15 +110,15 @@ test('R4 activeHandle 快照：A 启动回合、B 在模型期间入站，行动
 test('R2 群回合引用受保护：待处理群批次不会被 pruneSessions(32) 回收', () => {
   const service: any = Object.create(InterludeService.prototype)
   service.turnEngine = { turns: new Map(), narrating: new Set() }
-  const groupSession = { platform: 'onebot', channelId: 'group:100', selfId: '1' } as any
-  const groupHandle = { platform: 'onebot', channelId: 'group:100', selfId: '1' }
+  const groupSession = { platform: 'hdsi', channelId: 'group:100', selfId: '1' } as any
+  const groupHandle = { platform: 'hdsi', channelId: 'group:100', selfId: '1' }
   service.bufferedGroupTurns = new Map([['s:100', { storyId: 's', groupId: '100', latestHandle: groupHandle, messages: [{}], rule: {} }]])
-  Object.defineProperty(service, 'platformPort', { value: new OneBotAdapter(service), configurable: true })
+  Object.defineProperty(service, 'platformPort', { value: new NativePlatformAdapter(service), configurable: true })
   service.platformPort.rememberSession(groupHandle, groupSession)
   for (let index = 0; index < 40; index++) {
     service.platformPort.rememberSession(
-      { platform: 'onebot', channelId: `private:other-${index}`, selfId: '1' },
-      { platform: 'onebot', channelId: `private:other-${index}`, selfId: '1' } as any)
+      { platform: 'hdsi', channelId: `private:other-${index}`, selfId: '1' },
+      { platform: 'hdsi', channelId: `private:other-${index}`, selfId: '1' } as any)
   }
   service.platformPort.pruneSessions(32)
   assert.equal(service.platformPort.resolveSession(groupHandle), groupSession, '排队中的群回合会话不得被回收')
@@ -138,7 +138,7 @@ test('R3 129 个并发待处理回合：第 129 个回合的会话从建立起�
   let lastSession: any
   let lastHandle: any
   for (let index = 0; index < 129; index++) {
-    const session = { platform: 'onebot', channelId: `private:u${index}`, selfId: '1', content: 'hi' } as any
+    const session = { platform: 'hdsi', channelId: `private:u${index}`, selfId: '1', content: 'hi' } as any
     const participant = { id: `p${index}`, status: 'active', channelId: `private:u${index}` } as any
     service.bufferUserNarrative(story, participant, session, new Date(), [], 'hi')
     lastSession = session

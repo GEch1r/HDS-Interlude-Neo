@@ -110,7 +110,7 @@ test('端点规范化：gemini-interactions 协议把兼容层地址改写为 /i
 test('fetch 失败诊断：cause 链与错误码拼进消息', async () => {
   const { describeFetchFailure, describeHttpError } = await import('../src/http-proxy')
   const chained = new Error('fetch https://host/interactions failed', {
-    cause: Object.assign(new Error('connect ETIMEDOUT 142.250.0.1:443'), { code: 'ETIMEDOUT' }),
+    cause: Object.assign(new Error('connect ETIMEDOUT 203.0.113.10:443'), { code: 'ETIMEDOUT' }),
   })
   assert.match(describeFetchFailure(chained), /原因链：connect ETIMEDOUT.*ETIMEDOUT/)
   const plain = new Error('HTTP 400 Bad Request')

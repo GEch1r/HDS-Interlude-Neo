@@ -166,14 +166,14 @@ test('side-task prompts follow the same manual tier (lite compaction and timelin
   assert.match(timelineDirectorPrompt(undefined), /recentScriptContinuation/)
 })
 
-const allOff = { qzone: false, groupDelivery: false, groupHistory: false, multiPlatform: false, webObservation: false, semanticRecall: false, worldEvents: false, adminNotes: false, researchDesk: false } as const
+const allOff = { moments: false, groupDelivery: false, groupHistory: false, multiPlatform: false, webObservation: false, semanticRecall: false, worldEvents: false, adminNotes: false, researchDesk: false } as const
 
 test('contract auto-trim removes disabled feature blocks while defaults stay byte-identical', () => {
   const args = ['user-message', '', '', '', '', ''] as const
   const baseline = systemPrompt(...args)
   const trimmed = systemPrompt(...args, false, false, false, false, false, undefined, false, undefined, false, false, false, false, undefined, undefined, undefined, false, undefined, allOff)
   // 默认（无 features）= 完整合约：全部板块在场
-  for (const block of [/qzone-action intent records/, /SOCIAL SURFACE/, /CROSS-CHANNEL DELIVERY/, /CHANNEL CONTEXT \(host metadata\)/, /When groupContext is present/, /webContext contains bounded/, /recalledScript, when supplied/, /WORLD EVENTS: entries/, /ADMIN NOTES: entries/, /simultaneously use QQ and WeChat/]) {
+  for (const block of [/moments-action intent records/, /SOCIAL SPACE/, /CROSS-CHANNEL DELIVERY/, /CHANNEL CONTEXT \(host metadata\)/, /When groupContext is present/, /webContext contains bounded/, /recalledScript, when supplied/, /WORLD EVENTS: entries/, /ADMIN NOTES: entries/, /simultaneously use HDSI and external channels/]) {
     assert.match(baseline, block)
     assert.doesNotMatch(trimmed, block)
   }
@@ -183,11 +183,11 @@ test('contract auto-trim removes disabled feature blocks while defaults stay byt
   assert.match(trimmed, /FORMAT AND REALITY CONTRACT/)
   // 实际体积收缩（回归护栏：本配置形态下至少省 2500 字符）
   assert.ok(baseline.length - trimmed.length >= 2500, `expected >=2500 char saving, got ${baseline.length - trimmed.length}`)
-  // Partial 合并：只关 qzone 时其它板块保留
-  const qzoneOnly = systemPrompt(...args, false, false, false, false, false, undefined, false, undefined, false, false, false, false, undefined, undefined, undefined, false, undefined, { qzone: false })
-  assert.doesNotMatch(qzoneOnly, /qzone-action intent records/)
-  assert.match(qzoneOnly, /CROSS-CHANNEL DELIVERY/)
-  assert.match(qzoneOnly, /ADMIN NOTES: entries/)
+  // Partial 合并：只关 moments 时其它板块保留
+  const momentsOnly = systemPrompt(...args, false, false, false, false, false, undefined, false, undefined, false, false, false, false, undefined, undefined, undefined, false, undefined, { moments: false })
+  assert.doesNotMatch(momentsOnly, /moments-action intent records/)
+  assert.match(momentsOnly, /CROSS-CHANNEL DELIVERY/)
+  assert.match(momentsOnly, /ADMIN NOTES: entries/)
 })
 
 test('LITE tier honours multiPlatform gating for its channel lines', () => {
@@ -196,18 +196,18 @@ test('LITE tier honours multiPlatform gating for its channel lines', () => {
     false, false, false, false, false, undefined, false, undefined, false, false, false, false, undefined,
     liteProfile, undefined, false, undefined, features)
   const dual = liteCall({ multiPlatform: true })
-  assert.match(dual, /protagonist may use QQ and WeChat/)
+  assert.match(dual, /protagonist may use HDSI and external channels/)
   assert.match(dual, /CHANNEL CONTEXT \(host metadata\)/)
   const single = liteCall({ multiPlatform: false })
   assert.match(single, /single registered chat platform/)
   assert.doesNotMatch(single, /CHANNEL CONTEXT \(host metadata\)/)
-  assert.doesNotMatch(single, /WeChat/)
+  assert.doesNotMatch(single, /external channels/)
 })
 
 test('resolveNarrativeContractFeatures keeps blocks alive while their data stays in the window', async () => {
   const { resolveNarrativeContractFeatures } = await import('../src/service')
   const off = resolveNarrativeContractFeatures({
-    qzoneEnabled: false, pendingQzoneActionIntents: false, windowHasQzoneFeedEntries: false,
+    momentsEnabled: false, pendingMomentsIntents: false, windowHasMomentsEntries: false,
     groupTargetsPresent: false, anyGroupEnabled: false, windowHasGroupEntries: false,
     hasWechatEndpoint: false, browserActive: false, webContextPresent: false,
     semanticRecallEnabled: false, recallQueryActive: false,
@@ -216,20 +216,20 @@ test('resolveNarrativeContractFeatures keeps blocks alive while their data stays
   assert.deepEqual(off, allOff)
   // 数据 OR：功能关闭后，待办意图与窗口条目仍保留解释行
   assert.equal(resolveNarrativeContractFeatures({
-    qzoneEnabled: false, pendingQzoneActionIntents: true, windowHasQzoneFeedEntries: false,
+    momentsEnabled: false, pendingMomentsIntents: true, windowHasMomentsEntries: false,
     groupTargetsPresent: false, anyGroupEnabled: false, windowHasGroupEntries: false,
     hasWechatEndpoint: false, browserActive: false, webContextPresent: false,
     semanticRecallEnabled: false, recallQueryActive: false,
     worldEventsEnabled: false, windowHasWorldEventEntries: false, windowHasAdminNotes: false, researchEnabled: false,
-  }).qzone, true)
+  }).moments, true)
   const historyKept = resolveNarrativeContractFeatures({
-    qzoneEnabled: false, pendingQzoneActionIntents: false, windowHasQzoneFeedEntries: true,
+    momentsEnabled: false, pendingMomentsIntents: false, windowHasMomentsEntries: true,
     groupTargetsPresent: false, anyGroupEnabled: false, windowHasGroupEntries: true,
     hasWechatEndpoint: false, browserActive: false, webContextPresent: false,
     semanticRecallEnabled: false, recallQueryActive: true,
     worldEventsEnabled: false, windowHasWorldEventEntries: true, windowHasAdminNotes: true,
   })
-  assert.equal(historyKept.qzone, true)
+  assert.equal(historyKept.moments, true)
   assert.equal(historyKept.groupHistory, true)
   // 群历史保留解释行，但群投递路径仍随 targets 缺席关闭
   assert.equal(historyKept.groupDelivery, false)
@@ -248,8 +248,8 @@ test('decide() forwards request contractFeatures into the assembled system promp
   const now = new Date()
   const base = { phase: 'user-message', from: now, now, story: { setting: { timezone: 'Asia/Shanghai' } as any, state: {} as any }, participant: null, participants: [], recentEntries: [], memories: [], dueIntents: [], supersededIntents: [], activeConsequences: [] } as any
   await narrator.decide(base)
-  assert.match(bodies[0].messages[0].content, /qzone-action intent records/)
+  assert.match(bodies[0].messages[0].content, /moments-action intent records/)
   await narrator.decide({ ...base, contractFeatures: allOff })
-  assert.doesNotMatch(bodies[1].messages[0].content, /qzone-action intent records/)
+  assert.doesNotMatch(bodies[1].messages[0].content, /moments-action intent records/)
   assert.match(bodies[1].messages[0].content, /single registered chat platform/)
 })

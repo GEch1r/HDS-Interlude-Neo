@@ -5,15 +5,15 @@ import { systemPrompt, toPromptPayload } from '../src/narrator'
 import { calibratedNativeFaceWillingness, describeQuotedMessage, formatGroupSpeaker, InterludeService, normalizeAllowedReactions, normalizeGroupChatActions, normalizeQuotedMessageContent } from '../src/service'
 import { ChatActionCapabilities, emptyStorySetting, emptyStoryState, GroupContext, InterludeStory, NarrativeDecision, NarrativeRequest } from '../src/types'
 
-test('group speaker labels retain both display name and stable QQ identity', () => {
-  assert.equal(formatGroupSpeaker('示例成员', '301'), '群成员「示例成员」（QQ：301）')
-  assert.equal(formatGroupSpeaker('', '301'), '群成员（QQ：301）')
+test('group speaker labels retain both display name and stable user ID', () => {
+  assert.equal(formatGroupSpeaker('示例成员', 'user-1001'), '群成员「示例成员」（ID：user-1001）')
+  assert.equal(formatGroupSpeaker('', 'user-1001'), '群成员（ID：user-1001）')
 })
 
 const context: GroupContext = {
   groupId: '100', channelId: 'group:100', label: '测试群', purpose: '', characterRole: '',
   messages: [{
-    senderId: '200', senderName: '成员', speaker: '群成员「成员」（QQ：200）',
+    senderId: '200', senderName: '成员', speaker: '群成员「成员」（ID：200）',
     messageRef: 'msg-7', messageId: '-12345', content: '这条消息可以被操作',
     occurredAt: new Date('2026-08-28T00:00:00.000Z'), direction: 'user',
   }],
@@ -142,33 +142,6 @@ test('group delivery uses the bot from the live session before stale story trans
   })
   assert.deepEqual(sentBySession, [['group:100', '你好']])
   assert.deepEqual(sentByStaleBot, [])
-})
-
-test('stale OneBot transport repairs only when its configured account is no longer online', async () => {
-  const updates: unknown[][] = []
-  const warnings: unknown[][] = []
-  const repair = (InterludeService.prototype as any).repairCanonicalOneBotStoryTransport
-  const offlineService = {
-    ctx: { bots: [] },
-    endpointRegistryReady: true,
-    endpointRows: [],
-    ensureEndpointRegistry: async () => {},
-    dbSet: async (...args: unknown[]) => { updates.push(args) },
-    reportStandalone: (...args: unknown[]) => { warnings.push(args) },
-  }
-  const repaired = await repair.call(offlineService, transportStory, { platform: 'onebot', selfId: 'new-bot' })
-  assert.equal(repaired.platform, 'onebot')
-  assert.equal(repaired.selfId, 'new-bot')
-  assert.equal(updates.length, 1)
-  assert.equal(warnings.length, 1)
-
-  const activeService = {
-    ctx: { bots: [{ selfId: 'old-bot', platform: 'onebot' }] },
-    dbSet: async () => { throw new Error('a live configured bot must not be rewritten') },
-    reportStandalone: () => { throw new Error('a live configured bot must not warn') },
-  }
-  const unchanged = await repair.call(activeService, transportStory, { platform: 'onebot', selfId: 'new-bot' })
-  assert.equal(unchanged, transportStory)
 })
 
 test('a failed segment makes group delivery incomplete, even when an earlier segment arrived', async () => {

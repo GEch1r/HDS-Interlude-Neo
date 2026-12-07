@@ -37,7 +37,7 @@ export async function sendCrossGroupMessage(svc: any,
   ) {
     const generation = svc.deliveryGeneration(story.id)
     const groupId = normalizeGroupId(message.participantId.slice('group:'.length))
-    const allowed = false
+    const allowed = Boolean(svc.groupRule?.(groupId)?.enabled)
     const segments: string[] = svc.splitOutgoingMessage(message.content)
     const baseIndex = message.scriptEvent?.bubbleIndex ?? 0
     const settled = new Map<number, GroupDeliveryResult['segmentOutcomes'][number]['status']>()

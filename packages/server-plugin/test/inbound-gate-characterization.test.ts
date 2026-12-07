@@ -170,7 +170,7 @@ test('mention-only 未提及图片：落库为证据但不入队、不耗意愿/
 test('mention-only 未提及语音：默认 audioAlwaysTriggers 仍入队（必定触发）', async () => {
   const host = groupHost()
   host.groupRule = () => ({ groupId: '123', enabled: true, responseMode: 'mention-only', debounceSeconds: 1 })
-  const session = groupSession({ content: '<audio file="voice-token"/>', messageId: 'g-3' })
+  const session = groupSession({ content: '<audio src="hdsi-media:voice-token"/>', messageId: 'g-3' })
   const ok = await methods.receiveGroup.call(host, session)
   assert.equal(ok, true)
   assert.ok((host.entries ?? []).length === 1, '语音消息已落库')
@@ -180,7 +180,7 @@ test('mention-only 未提及语音：默认 audioAlwaysTriggers 仍入队（必�
 test('mention-only 未提及语音：关闭 audioAlwaysTriggers 后仅落库为证据不入队', async () => {
   const host = groupHost()
   host.groupRule = () => ({ groupId: '123', enabled: true, responseMode: 'mention-only', debounceSeconds: 1, audioAlwaysTriggers: false })
-  const session = groupSession({ content: '<audio file="voice-token"/>', messageId: 'g-4' })
+  const session = groupSession({ content: '<audio src="hdsi-media:voice-token"/>', messageId: 'g-4' })
   const ok = await methods.receiveGroup.call(host, session)
   assert.equal(ok, true)
   assert.ok((host.entries ?? []).length === 1, '语音事实仍落库为证据')
@@ -249,14 +249,14 @@ test('I-18 采集门丢弃留痕：判定依据 + 脱敏预览（diagnostic 级�
   host.groupRule = () => ({ groupId: '123', enabled: true, responseMode: 'mention-only', debounceSeconds: 1 })
   host.config.logging = { logMessageContent: true, previewLength: 60 }
   // 未 @ 纯文本被采集门丢弃（先于故事查找）——此前完全静默。
-  const dropped = await methods.receiveGroup.call(host, groupSession({ content: '晚上好呀 <at id="302"/>', messageId: 'g-14' }))
+  const dropped = await methods.receiveGroup.call(host, groupSession({ content: '晚上好呀 <at id="0000010002"/>', messageId: 'g-14' }))
   assert.equal(dropped, false)
   const line = standalone.find(item => item.includes('群消息被采集门丢弃'))
   assert.ok(line, '丢弃必须留 diagnostic 痕迹')
   assert.ok(line.includes('仅定向采集'), '丢弃原因可见')
   assert.ok(line.includes('false false 0 0'), '判定依据（@/引用/音频/图片）可见')
-  // 脱敏预览：QQ 号被遮但 at 元素结构保留——上游桥缺 at 段时一眼可辨。
-  assert.ok(line.includes('<at id="••••••7744"/>'), '预览保留 at 元素结构且数字脱敏')
+  // 脱敏预览：合成数字 ID 被遮但 at 元素结构保留——上游桥缺 at 段时一眼可辨。
+  assert.ok(line.includes('<at id="••••••0002"/>'), '预览保留 at 元素结构且数字脱敏')
   standalone.length = 0
   host.config.logging.logMessageContent = false
   await methods.receiveGroup.call(host, groupSession({ content: 'PRIVATE-PREVIEW-SENTINEL', messageId: 'g-hidden' }))

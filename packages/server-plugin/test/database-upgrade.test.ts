@@ -31,11 +31,6 @@ test('existing installations extend raw script entries with persistent embedding
       subjects: 'json', sourcePayload: 'json', injectedEntryId: 'unsigned',
       createdAt: 'timestamp', updatedAt: 'timestamp',
     } },
-    { name: 'interlude_qzone_post', fields: {
-      id: 'unsigned', storyId: 'string(255)', kind: 'string(16)', tid: 'string(127)',
-      targetUin: 'string(63)', content: 'text', ugcRight: 'unsigned', endpointId: 'string(63)', commentNum: 'unsigned',
-      status: 'string(16)', error: 'text', createdAt: 'timestamp', postedAt: 'timestamp',
-    } },
     { name: 'interlude_endpoint', fields: {
       id: 'string(63)', ownerKind: 'string(24)', ownerId: 'string(255)',
       channelKind: 'string(8)', platform: 'string(63)', accountKey: 'string(127)', selfId: 'string(63)',
@@ -50,6 +45,12 @@ test('existing installations extend raw script entries with persistent embedding
     } },
     { name: 'interlude_work', fields: {
       id: 'string(64)', storyId: 'string(255)', participantId: 'string(255)', generation: 'unsigned', state: 'json',
+    } },
+    { name: 'interlude_moment_post', fields: {
+      id: 'unsigned', postId: 'string(80)', storyId: 'string(255)', authorRole: 'string(16)',
+      authorId: 'string(127)', authorName: 'string(127)', authorAvatar: 'text', content: 'text',
+      images: 'json', visibility: 'string(16)', likes: 'json', comments: 'json',
+      createdAt: 'timestamp', updatedAt: 'timestamp',
     } },
     { name: 'interlude_long_arc_guidance', fields: {
       id: 'unsigned', storyId: 'string(255)', version: 'unsigned', status: 'string(16)',
@@ -89,11 +90,6 @@ test('knowledge evidence is an additive nullable field and reload does not rebui
       subjects: 'json', sourcePayload: 'json', injectedEntryId: 'unsigned',
       createdAt: 'timestamp', updatedAt: 'timestamp',
     } },
-    { name: 'interlude_qzone_post', fields: {
-      id: 'unsigned', storyId: 'string(255)', kind: 'string(16)', tid: 'string(127)',
-      targetUin: 'string(63)', content: 'text', ugcRight: 'unsigned', endpointId: 'string(63)', commentNum: 'unsigned',
-      status: 'string(16)', error: 'text', createdAt: 'timestamp', postedAt: 'timestamp',
-    } },
     { name: 'interlude_endpoint', fields: {
       id: 'string(63)', ownerKind: 'string(24)', ownerId: 'string(255)',
       channelKind: 'string(8)', platform: 'string(63)', accountKey: 'string(127)', selfId: 'string(63)',
@@ -108,6 +104,12 @@ test('knowledge evidence is an additive nullable field and reload does not rebui
     } },
     { name: 'interlude_work', fields: {
       id: 'string(64)', storyId: 'string(255)', participantId: 'string(255)', generation: 'unsigned', state: 'json',
+    } },
+    { name: 'interlude_moment_post', fields: {
+      id: 'unsigned', postId: 'string(80)', storyId: 'string(255)', authorRole: 'string(16)',
+      authorId: 'string(127)', authorName: 'string(127)', authorAvatar: 'text', content: 'text',
+      images: 'json', visibility: 'string(16)', likes: 'json', comments: 'json',
+      createdAt: 'timestamp', updatedAt: 'timestamp',
     } },
     { name: 'interlude_long_arc_guidance', fields: {
       id: 'unsigned', storyId: 'string(255)', version: 'unsigned', status: 'string(16)',

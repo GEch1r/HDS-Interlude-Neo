@@ -22,7 +22,8 @@ function fixture(target = 'p', count = 1) {
   const receipts: any[] = [], intents: any[] = [], sent: string[] = []
   const story = { id: 's', status: 'active' }
   const host: any = deliveryHost({
-    config: { chatRhythm: { enabled: false }, onebot: { groupChats: [{ groupId: '123', enabled: true }] } },
+    config: { chatRhythm: { enabled: false } },
+    groupRule: (id: string) => id === '123' ? { enabled: true } : undefined,
     getStory: async () => story, inSerial: () => false, serial: async (_id: string, task: any) => task(),
     getParticipant: async (id: string) => ({ id, status: 'active' }),
     recordCharacterMessage: async () => {}, typingDelayMilliseconds: () => 10,
@@ -336,6 +337,7 @@ test('periodic outbox recovery delivers a pending group segment without a partic
     f.host.getParticipant = async () => assert.fail('group recovery looked up a private participant')
     f.host.recoverPendingDeliveries = proto.recoverPendingDeliveries
     f.host.warnMissingPrivateBubblePlans = proto.warnMissingPrivateBubblePlans
+    f.host.deferPendingDeliveryRecovery = proto.deferPendingDeliveryRecovery
     const dbGet = f.host.dbGet
     f.host.dbGet = async (table: string, query: any, opts: any) => table === 'interlude_script_entry' && query.id?.$gt !== undefined
       ? query.id.$gt < 1 ? [structuredClone(f.source)] : [] : dbGet(table, query, opts)

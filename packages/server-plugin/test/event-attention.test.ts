@@ -126,7 +126,7 @@ test('web and recovery calls keep the same focus across the two-hour expiry whil
   const result = await (InterludeService.prototype as any).tryDecide.call(host,
     request.story, { id: 'u' }, 'user-message', from, now, request.userMessage, [])
   assert.equal(result.succeeded, true)
-  assert.deepEqual(inputs.map(args => [+args[4], args.at(-1), args[12]]), [
+  assert.deepEqual(inputs.map(args => [+args[4], args[22], args[12]]), [
     [+now, 'busy-work', false], [+now + 2_000, 'busy-work', false], [+now + 2_000, 'busy-work', true],
   ])
   assert.deepEqual(inputs[2][11], [{ summary: '真实网页返回' }])

@@ -11,32 +11,23 @@ const now = new Date('2026-09-09T12:00:00Z')
 
 test('Console sections follow the documented setup order', () => {
   assert.deepEqual(Object.keys(Config.dict), [
-    'presetSync', 'storyDefaults', 'model', 'onebot', 'sharedStory', 'runtime', 'urge', 'schedulePreplan', 'timelineDirector', 'agency', 'deliveryPolicy',
-    'chatActions', 'stickers', 'memory', 'alterSystem', 'browser', 'worldSeeder', 'weather', 'longHorizon', 'qzone', 'blindMode', 'logging', 'modelCapture', 'research', 'mainPrompt', 'chatRhythm',
+    'presetSync', 'storyDefaults', 'model', 'nativeGateway', 'environmentObservation', 'sharedStory', 'runtime', 'urge', 'schedulePreplan', 'timelineDirector', 'agency', 'deliveryPolicy',
+    'chatActions', 'stickers', 'memory', 'alterSystem', 'moments', 'browser', 'worldSeeder', 'weather', 'longHorizon', 'blindMode', 'logging', 'modelCapture', 'research', 'mainPrompt', 'chatRhythm',
   ])
   // 分类前缀让配置页按 必填→结构→节奏→表达→内在→扩展→维护 分组可读。
   const headers = Object.values(Config.dict).map((item: any) => String(item.meta?.description ?? ''))
   assert.match(headers[0], /^【预设入口】.*typ0\.space/)
   assert.match(headers[1], /^【必填 1】/)
-  assert.match(headers[4], /^【结构 4】/)
-  assert.match(headers[5], /^【节奏 5】/)
-  assert.match(headers[10], /^【运行 9b】统一投递策略/)
-  assert.match(headers[11], /^【表达 10】/)
-  assert.match(headers[13], /^【内在 12】/)
-  assert.match(headers[15], /^【扩展 14】/)
-  assert.match(headers[16], /^【扩展 15】/)
-  assert.match(headers[17], /^【扩展 16】运行时天气/)
-  assert.match(headers[18], /^【扩展 17】长线叙事催化器/)
-  assert.match(headers[19], /^【扩展 18】QQ 空间/)
-  assert.match(headers[20], /^【维护 19】/)
-  assert.match(headers[21], /^【维护 20】/)
-  assert.match(headers[22], /^【维护 21】/)
+  assert.match(headers[3], /^【必填 3】客户端网关/)
+  assert.match(headers[4], /^【结构 4】共享环境与观察/)
+  assert.match(headers[5], /^【结构 5】共享主剧本/)
+  assert.match(headers[11], /^【运行 11】统一投递策略/)
+  assert.match(headers[16], /^【扩展 16】空间动态/)
 })
 
-test('chat actions are opt-in and platform-scoped', () => {
+test('chat actions are opt-in', () => {
   const actions = Config.dict.chatActions.dict
   assert.equal(actions.enabled.meta.default, false)
-  assert.deepEqual(actions.platforms.meta.default, ['qq'])
   assert.equal(actions.quoteReply.meta.default, true)
   assert.equal(actions.messageReactions.meta.default, true)
   assert.equal(actions.nativeFaces.meta.default, true)
@@ -51,30 +42,13 @@ test('local sticker library is opt-in and requires an explicitly assigned visual
   assert.equal(stickers.descriptionResponseFormat.meta.default, 'json-object')
 })
 
-test('sticker harvesting stays opt-in globally and per group rule', () => {
+test('sticker harvesting stays opt-in globally', () => {
   const harvest = Config.dict.stickers.dict.harvest.dict
   assert.equal(harvest.enabled.meta.default, false)
   assert.equal(harvest.privateChats.meta.default, false)
   assert.equal(harvest.stagingDirectory.meta.default, 'data/hds-interlude/sticker-harvest')
   assert.equal(harvest.keptSubfolder.meta.default, 'harvested')
   assert.equal(harvest.scanIntervalMinutes.meta.default, 30)
-  assert.equal(Config.dict.onebot.dict.groupChats.inner.dict.stickerHarvest.meta.default, false)
-})
-
-test('group audio always-trigger stays on by default for backward compatibility', () => {
-  assert.equal(Config.dict.onebot.dict.groupChats.inner.dict.audioAlwaysTriggers.meta.default, true)
-})
-
-test('I-6b three dimensions carry no schema default (derived from responseMode); skipJitter defaults on', () => {
-  const inner = Config.dict.onebot.dict.groupChats.inner.dict
-  // 三维度不带 Schema 默认值——cordis 填充会淹没"迁移前未设置"信号，
-  // 缺省由 resolveGroupDimensions 从 responseMode 派生。
-  assert.equal(inner.collectionScope.meta.default, undefined)
-  assert.equal(inner.immediateTrigger.meta.default, undefined)
-  assert.equal(inner.backgroundParticipation.meta.default, undefined)
-  assert.equal(inner.responseMode.meta.default, 'mention-only', '旧字段默认不变')
-  // §7.6.3 兼容选项：跳过条数抖动默认保持现行为。
-  assert.equal(inner.skipJitter.meta.default, true)
 })
 
 test('Blind Mode defaults to a minimal ten-minute heartbeat', () => {
@@ -281,14 +255,6 @@ test('native audio understanding remains an opt-in main-model capability', () =>
   assert.equal(audio.outFormat.meta.default, 'mp3')
   assert.equal(audio.maxFileSizeMB.meta.default, 10)
   assert.equal(audio.maxPerMessage.meta.default, 1)
-  assert.equal(Config.dict.onebot.dict.voiceTranscription, undefined)
-})
-
-test('group willingness is opt-in and remains scoped to each group rule', () => {
-  const willingness = Config.dict.onebot.dict.groupChats.inner.dict.willingness.dict
-  assert.equal(willingness.enabled.meta.default, false)
-  assert.equal(willingness.decayHalfLifeSeconds.meta.default, 180)
-  assert.equal(willingness.threshold.meta.default, 0.24)
 })
 
 test('group transport accepts its explicit field and the legacy immediate interaction fallback', () => {
@@ -363,7 +329,7 @@ test('visible Console section numbers are unique and continuous', () => {
     const match = String(item.meta?.description ?? '').match(/^【[^】]+ (\d+)】/)
     return match ? [Number(match[1])] : []
   })
-  assert.deepEqual(numbers, Array.from({ length: 22 }, (_, index) => index + 1))
+  assert.deepEqual(numbers, Array.from({ length: 24 }, (_, index) => index + 1))
 })
 
 test('candidate reveal description distinguishes inactive, vague and revealed candidates', () => {

@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import test from 'node:test'
 import { Context } from 'koishi'
 import { Config } from '../src/index'
@@ -18,15 +15,13 @@ test('NativeGateway schema defaults are enabled and ready out of the box', () =>
   assert.equal(resolved.qzone, undefined, 'Qzone config section is completely removed')
 })
 
-test('HdsiNativeGateway registers HTTP & WS routes and delivers bot messages', async (t) => {
+test('HdsiNativeGateway registers HTTP & WS routes and delivers bot messages', async () => {
   const getRoutes = new Map<string, any>()
   const postRoutes = new Map<string, any>()
   const wsRoutes = new Map<string, any>()
 
   const ctx = new Context()
-  const baseDir = await mkdtemp(join(tmpdir(), 'hdsi-unit-gateway-'))
-  t.after(() => rm(baseDir, { recursive: true, force: true }))
-  ;(ctx as any).baseDir = baseDir
+  ;(ctx as any).baseDir = './.dev-tools/temp/unit-gateway'
   ;(ctx as any).server = {
     get(p: string, h: any) { getRoutes.set(p, h) },
     post(p: string, h: any) { postRoutes.set(p, h) },

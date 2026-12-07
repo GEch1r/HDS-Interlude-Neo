@@ -661,7 +661,7 @@ Console 的首批可写动作限定为取消未来计划/未执行后续分段�
 - **回归**：`test/proactive-unification-p2.test.ts` 覆盖配置钳制、revision、账本窗口、上限、间隔、延期有效期、迁移矩阵与服务层派生；`test/proactive-unification-p2b.test.ts` 覆盖 §8.2 处置表、幂等分页、dryRun 与 origin 贯通。旧 shadow 专项测试随 P5 退出。
 - **P2 历史收尾**：任务迁移执行器与 contact-plan 消费已接线；P3/P5 使用投递账本额度窗口。发送前 shadow 仅作为过渡验证链，已在 P5 清理。
 
-**真实模型模拟（2026-11-14，claude-haiku-5-5，证据与原始样本见 `C:/dev/artifacts/hdsi-proactive-sim-20261114/FINDINGS.md`）**：新 communicationActions 格式机制层 6/6 全部可解析（say 绑定、内容唯一、群目标、来源标签），§4.1 契约按样本冻结；语义层暴露目标错配/多目标遗漏/future timing 未使用，列为 P3 提示词强化点。旧链 16 场景基线：模型从不输出 proactiveContact（15/16），真实链路 Agency 裁决完全空转、只剩解析层意愿门，且 willingness 全部落在 0.62–0.72 无区分度窄带（平静无动机与强分享动机同为 0.72）——本设计"意愿数值退出执行许可链、移除双裁判"的方向获得直接实证。复跑脚本：`test/simulate-proactive-contract.mjs`。
+**真实模型模拟（2026-11-14，claude-haiku-5-5，证据与原始样本见 `./artifacts/hdsi-proactive-sim-20261114/FINDINGS.md`）**：新 communicationActions 格式机制层 6/6 全部可解析（say 绑定、内容唯一、群目标、来源标签），§4.1 契约按样本冻结；语义层暴露目标错配/多目标遗漏/future timing 未使用，列为 P3 提示词强化点。旧链 16 场景基线：模型从不输出 proactiveContact（15/16），真实链路 Agency 裁决完全空转、只剩解析层意愿门，且 willingness 全部落在 0.62–0.72 无区分度窄带（平静无动机与强分享动机同为 0.72）——本设计"意愿数值退出执行许可链、移除双裁判"的方向获得直接实证。复跑脚本：`test/simulate-proactive-contract.mjs`。
 
 ### P3：切换作者动作与条件投影
 

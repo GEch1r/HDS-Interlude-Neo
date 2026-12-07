@@ -181,7 +181,7 @@ test('issue-3: wakeDueIntents 空转后为最早的未到期白名单意图补�
   assert.equal(spy.wakes[0].notBefore.getTime(), retryNotBefore.getTime())
   // 查询契约：白名单 + 严格未来
   const query = wakeQueries[0]
-  assert.deepEqual([...query.type.$in].sort(), ['browser-research', 'cross-conversation-message', 'delayed-reply', 'narrative-retry', 'proactive-check', 'split-message'])
+  assert.deepEqual([...query.type.$in].sort(), ['browser-research', 'cross-conversation-message', 'delayed-reply', 'moments-action', 'narrative-retry', 'proactive-check', 'qzone-action', 'split-message'])
   assert.equal(query.type.$in.includes('active-consequence'), false, 'active-consequence 常驻且可在过去，进入补排会死循环')
   assert.equal(query.type.$in.includes('follow-up-commitment'), false, '模型规划意图按契约走 sweep 网格')
   assert.ok(query.notBefore.$gt instanceof Date, '补排只看严格未来的 notBefore')

@@ -95,31 +95,33 @@ class KeepAliveService : Service() {
       ))
     }
 
-    private fun openApp(context: Context): PendingIntent {
+    private fun openApp(context: Context, target: String = "chat", requestCode: Int = 0): PendingIntent {
       val intent = Intent(context, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-      return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        .putExtra("hdsi_target", target)
+      return PendingIntent.getActivity(context, requestCode, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
-    fun postMessage(context: Context, sender: String, content: String) {
+    fun postMessage(context: Context, sender: String, content: String, target: String) {
       if (Build.VERSION.SDK_INT >= 33 &&
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
       ) return
       createChannels(context)
+      val id = messageId.incrementAndGet()
       val body = content.take(500)
       val notification = NotificationCompat.Builder(context, MESSAGE_CHANNEL)
         .setSmallIcon(R.drawable.ic_hdsi_notification)
         .setContentTitle(sender.take(100).ifBlank { "HDSI · Interlude" })
         .setContentText(body)
         .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-        .setContentIntent(openApp(context))
+        .setContentIntent(openApp(context, target, id))
         .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
         .setCategory(NotificationCompat.CATEGORY_MESSAGE)
         .setPriority(NotificationCompat.PRIORITY_HIGH)
         .setDefaults(NotificationCompat.DEFAULT_ALL)
         .setAutoCancel(true)
         .build()
-      NotificationManagerCompat.from(context).notify(messageId.incrementAndGet(), notification)
+      NotificationManagerCompat.from(context).notify(id, notification)
     }
   }
 }

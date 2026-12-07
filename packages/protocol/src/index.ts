@@ -1,5 +1,7 @@
 export const HDSI_NATIVE_PLATFORM = 'hdsi' as const
 export const HDSI_PROTOCOL_VERSION = 1 as const
+export { encodeNativePairingCode, decodeNativePairingCode, type NativePairingPayload } from './pairing.js'
+export { renderQrSvg, type QrSvgOptions } from './qr.js'
 
 export type NativeFaceSemantic =
   | 'smile'
@@ -45,6 +47,16 @@ export const NATIVE_REACTION_EMOJI_MAP: Record<NativeReactionName, string> = {
 
 export type NativeConversationKind = 'private'
 
+export interface NativeStickerItem {
+  assetId: string
+  url: string
+  mime: string
+  name: string
+  group?: string
+  description?: string
+  animated?: boolean
+}
+
 export interface NativeAttachment {
   id: string
   kind: 'image' | 'audio' | 'sticker' | 'file'
@@ -52,6 +64,7 @@ export interface NativeAttachment {
   mime?: string
   name?: string
   size?: number
+  durationMs?: number
   description?: string
   animated?: boolean
 }
@@ -274,6 +287,8 @@ export interface ObservationResult {
 // ── Client -> Server WS Frames ────────────────────────────────────────
 
 export type NativeClientFrame =
+  | { type: 'list-stickers' }
+  | { type: 'save-sticker'; attachmentId?: string; url?: string; name?: string }
   | {
       type: 'auth'
       version: number
@@ -358,6 +373,7 @@ export type NativeClientFrame =
 // ── Server -> Client WS Frames ────────────────────────────────────────
 
 export type NativeServerFrame =
+  | { type: 'stickers-catalog'; stickers: NativeStickerItem[]; enabled: boolean }
   | {
       type: 'auth-ok'
       version: number

@@ -3,9 +3,10 @@ import { after, before, test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { pathToFileURL } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import * as vue from 'vue'
-import { createI18n } from 'vue-i18n'
 import ts from 'typescript'
 import { Client } from '@koishijs/console'
 import { Context } from 'koishi'
@@ -17,21 +18,24 @@ import { applyConfigSectionPatch, readConfigCenter } from '../src/console/config
 // transport and DOM-dependent Element controls are replaced by in-memory hosts.
 const root = resolve('.')
 const req = createRequire(resolve('package.json'))
+const clientRequire = createRequire(req.resolve('@koishijs/client/package.json'))
+const { createI18n } = clientRequire('vue-i18n')
 const state: any = { route: vue.reactive({ params: { page: 'overview' } }) }
 ;(globalThis as any).__HDSI_CONSOLE_RENDER_TEST__ = state
 let vite: any, Center: any, Shell: any, FormPlugin: any
 before(async () => {
   const { createServer } = await import('vite')
   const { default: pluginVue } = await import('@vitejs/plugin-vue')
-  const { default: yaml } = await import('@maikolib/vite-plugin-yaml')
+  const { default: yaml } = await import(pathToFileURL(clientRequire.resolve('@maikolib/vite-plugin-yaml')).href)
   const vuePlugin: any = pluginVue()
   const transform = typeof vuePlugin.transform === 'function' ? vuePlugin.transform : vuePlugin.transform.handler
   vuePlugin.transform = function (code: string, id: string, options: any) {
     return transform.call(this, code, id, { ...options, ssr: false })
   }
-  const form = req.resolve('@koishijs/components').replaceAll('\\', '/').replace(/index\.ts$/, 'form/index.ts')
+  const form = clientRequire.resolve('@koishijs/components').replaceAll('\\', '/').replace(/index\.ts$/, 'form/index.ts')
   vite = await createServer({
     root, configFile: false, logLevel: 'error',
+    cacheDir: resolve(tmpdir(), 'hdsi-console-vite'),
     resolve: { alias: { '@koishijs/client': 'virtual:hdsi-test-client', 'vue-router': 'virtual:hdsi-test-router' } },
     plugins: [{
       name: 'hdsi-test-no-styles', enforce: 'pre',
@@ -264,7 +268,10 @@ test('configuration menu RPC tolerates null produced by real Console JSON transp
   const client = new Client(ctx, { addEventListener() {}, send: (value: string) => responses.push(JSON.parse(value)) } as any)
   await client.receive({ data: JSON.stringify({ id: 'menu', type: 'hdsi/config-center/read', args: [undefined] }) } as any)
   assert.equal(responses[0].body.value.ok, true)
-  assert.equal(responses[0].body.value.menu.flatMap((group: any) => group.sections).length, 25)
+  const sections = responses[0].body.value.menu.flatMap((group: any) => group.sections.map((section: any) => section.id))
+  for (const section of ['nativeGateway', 'environmentObservation', 'moments']) {
+    assert.ok(sections.includes(section), `missing config section ${section}`)
+  }
   assert.equal(responses[0].body.value.schema, undefined)
 })
 

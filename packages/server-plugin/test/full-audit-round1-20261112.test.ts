@@ -7,7 +7,7 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import Console from '@koishijs/plugin-console'
 import { InterludeService } from '../src/service'
-import { OneBotAdapter } from '../src/platform/onebot-adapter'
+import { NativePlatformAdapter } from '../src/platform/native-adapter'
 import { executeGroupNarrativeTurn } from '../src/narrative/turn-executor'
 import { sendGroupMessage } from '../src/delivery/pipeline'
 import { executeGroupReactions, sendSticker, sendNativeFace } from '../src/group-actions'
@@ -25,7 +25,7 @@ function deferred<T = void>() {
   return { promise, resolve }
 }
 function story() {
-  return { id: 's', platform: 'onebot', selfId: '1', status: 'active', state: emptyStoryState(),
+  return { id: 's', platform: 'hdsi', selfId: '1', status: 'active', state: emptyStoryState(),
     setting: { timezone: 'Asia/Shanghai', character: { name: '小夜' } }, cursorAt: new Date() } as any
 }
 function lifecycleHost() {
@@ -64,9 +64,10 @@ test('F01 production Console installation registers a directory with loadable JS
   const packagedRequire = createRequire(resolve(root, 'lib/index.js'))
   const localRequire = Object.assign((name: string) => name === './rpc' ? { installConfigRpc: noop }
     : name === './config-center' ? { installConfigCenterRpc: noop }
-    : name === './actions' ? { installActionsRpc: noop } : packagedRequire(name), { resolve: packagedRequire.resolve })
+    : name === './actions' ? { installActionsRpc: noop }
+    : name === './pairing' ? { installGatewayPairingRpc: noop } : packagedRequire(name), { resolve: packagedRequire.resolve })
   const exports: any = {}
-  runInNewContext(source, { exports, require: localRequire, __dirname: resolve(root, 'lib') })
+  runInNewContext(source, { exports, process: { ...process, env: { ...process.env, NODE_ENV: 'production' } }, require: localRequire, __dirname: resolve(root, 'src/console') })
   let registered: any
   exports.installHdsiConsole({ plugin: noop, console: { addListener: noop, addEntry: (entry: any) => { registered = entry } }, logger: () => ({ warn: noop }) }, {}, {})
   assert.equal(typeof registered, 'string', 'directory registration enables host stylesheet discovery')
@@ -79,7 +80,7 @@ test('F01 production Console installation registers a directory with loadable JS
 function groupFixture() {
   const svc = lifecycleHost(), current = story(), entries: any[] = [], errors: unknown[] = [], sent: string[] = []
   const turn = { storyId: 's', groupId: '100', rule: { groupId: '100', contextLimit: 20 }, channelId: 'group:100',
-    latestHandle: { platform: 'onebot', channelId: 'group:100', selfId: '1' },
+    latestHandle: { platform: 'hdsi', channelId: 'group:100', selfId: '1' },
     messages: [{ speaker: '成员', content: '你好' }], revision: 1, mentionedBot: true }
   Object.defineProperty(svc, 'audioConfig', { value: { maxPerMessage: 1, maxFileSizeMB: 1 } })
   Object.assign(svc, {
@@ -94,9 +95,9 @@ function groupFixture() {
     dbSet: async () => {}, scheduleConversationFollowUpsAfterTurn: async () => {},
     appendEntry: async (_: string, entry: any) => entries.push(entry), scheduleCompaction: noop,
     report: (...args: unknown[]) => errors.push(args), endpointRows: [], ensureEndpointRegistry: async () => {},
-    endpointAddressSync: () => ({ platform: 'onebot', selfId: '1' }), noteEndpointOutbound: noop,
+    endpointAddressSync: () => ({ platform: 'hdsi', selfId: '1' }), noteEndpointOutbound: noop,
     splitOutgoingMessage: (text: string) => text.split('<sep/>'),
-    ctx: { bots: [{ platform: 'onebot', selfId: '1', sendMessage: async (_: string, content: string) => { sent.push(content); return ['receipt'] } }] },
+    ctx: { bots: [{ platform: 'hdsi', selfId: '1', sendMessage: async (_: string, content: string) => { sent.push(content); return ['receipt'] } }] },
   })
   Object.defineProperty(svc, 'platformPort', { configurable: true, value: {
     groupCapabilities: () => undefined, stickerCatalog: async () => [], loadImages: async () => [], historicalImages: async () => [],
@@ -142,13 +143,15 @@ for (const action of ['reaction', 'sticker', 'face'] as const) {
       const svc = lifecycleHost(), s = story(), started = deferred(), transport = deferred<any>(), entries: any[] = []
       Object.defineProperty(svc, 'stickerConfig', { value: { directory: 'stickers' } })
       Object.assign(svc, { ctx: { baseDir: root },
-        appendEntry: async (_: string, entry: any) => entries.push(entry), updateScriptDeliveryOutcome: async () => {},
-        desktopOnebotActionHandler: async () => { started.resolve(); return transport.promise } })
-      const session = { platform: 'onebot', selfId: '1', bot: { internal: { setMsgEmojiLike: async () => { started.resolve(); return transport.promise } } } } as any
+        appendEntry: async (_: string, entry: any) => entries.push(entry), updateScriptDeliveryOutcome: async () => {}
+      })
+      const acknowledge = async () => { started.resolve(); return transport.promise }
+      svc.nativeGateway = { addBotReaction: acknowledge }
+      const session = { platform: 'hdsi', selfId: '1', bot: { sendMessage: acknowledge } } as any
       const run = action === 'reaction' ? executeGroupReactions(svc, s, session, '100', [{ messageId: 'm', messageRef: 'msg-1', reaction: 'like' }] as any)
         : action === 'sticker' ? sendSticker(svc, s, session, 'group:100', { filePath: 'test.png', description: '表情', assetId: 'a' } as any, '100')
         : sendNativeFace(svc, s, session, 'group:100', 'smile' as any, '100')
-      await started.promise
+      await Promise.race([started.promise, run.then(() => assert.fail('native action did not reach its transport'))])
       if (mode === 'reset') proto.invalidateStoryTasks.call(svc, 's')
       else await svc.setDesktopRuntimePhase('paused')
       transport.resolve({ ok: true }); await run
@@ -273,10 +276,10 @@ test('F03 inline Jev distillation in flight retires after reset', async () => {
 })
 
 
-test('F02 OneBot port forwards the original turn cancellation into transport controls', async () => {
+test('F02 Native port forwards the original turn cancellation into transport controls', async () => {
   let retired = false
   let control: any
-  const port = new OneBotAdapter({ sendGroupMessage: async (...args: any[]) => {
+  const port = new NativePlatformAdapter({ sendGroupMessage: async (...args: any[]) => {
     control = args[7]
     return { complete: false, deliveredSegments: [], segmentOutcomes: [] }
   } } as any)

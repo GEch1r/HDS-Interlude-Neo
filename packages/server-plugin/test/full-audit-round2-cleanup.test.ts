@@ -124,11 +124,11 @@ test('F05 story purge skips a failing logical-clear table and completes the rest
   await sqlite(async (ctx, host) => {
     await ctx.database.create('interlude_story', { id: 's', status: 'active', setting: emptyStorySetting() } as any)
     await ctx.database.create('interlude_memory', { storyId: 's', content: 'secret memory' } as any)
-    await ctx.database.create('interlude_qzone_post', { storyId: 's', content: 'secret post', status: 'posted' } as any)
+    await ctx.database.create('interlude_moment_post', { storyId: 's', postId: 'post-delete', content: 'secret post' } as any)
     host.dbRemove = async () => { throw new Error('forced DELETE failure') }
     const originalSet = host.dbSet.bind(host)
     host.dbSet = async (table: string, key: any, payload: any) => {
-      if (table === 'interlude_qzone_post') throw new Error('forced SET failure')
+      if (table === 'interlude_moment_post') throw new Error('forced SET failure')
       return originalSet(table, key, payload)
     }
     await host.purgeAllStoryData('s')
@@ -139,14 +139,14 @@ test('F05 story purge skips a failing logical-clear table and completes the rest
 })
 
 for (const fallback of [false, true]) {
-  test(`F04 story purge isolates qzone/works and retires generation jobs (fallback=${fallback})`, async () => {
+  test(`F04 story purge isolates Moments/works and retires generation jobs (fallback=${fallback})`, async () => {
     await sqlite(async (ctx, host) => {
       const works = new SharedWorks(worksStore(ctx))
       await ctx.database.create('interlude_story', { id: 's', status: 'active', setting: emptyStorySetting() } as any)
       const row = await works.create('s', 'p', 'secret title', 'secret body')
       await works.create('other', 'p', 'keep title', 'keep body')
-      await ctx.database.create('interlude_qzone_post', { storyId: 's', content: 'secret post', status: 'posted' } as any)
-      await ctx.database.create('interlude_qzone_post', { storyId: 'other', content: 'keep post', status: 'posted' } as any)
+      await ctx.database.create('interlude_moment_post', { storyId: 's', postId: 'post-delete', content: 'secret post' } as any)
+      await ctx.database.create('interlude_moment_post', { storyId: 'other', postId: 'post-keep', content: 'keep post' } as any)
       await ctx.database.create('interlude_sticker', { assetId: 'global', status: 'active' } as any)
       const returned = deferred<string>()
       await works.generate('s', 'p', { baseRevisionId: row.state.head, brief: 'secret brief' }, 'op', 1, 'model', () => returned.promise)
@@ -154,8 +154,13 @@ for (const fallback of [false, true]) {
       const before = (await generated.get(workKey('s', 'p')))!
       if (fallback) host.dbRemove = async () => { throw new Error('forced DELETE failure') }
       await host.purgeAllStoryData('s')
-      const post = (await ctx.database.get('interlude_qzone_post', { storyId: 's' }))[0]
-      assert.ok(!post || (!post.content.includes('secret') && post.status !== 'posted'))
+      const post = (await ctx.database.get('interlude_moment_post', { storyId: 's' }))[0]
+      assert.equal(post, undefined)
+      const retainedRow = (await ctx.database.get('interlude_moment_post', { postId: 'post-delete' }))[0]
+      if (fallback) {
+        assert.equal(retainedRow.storyId, '[HDSI 数据已清空]')
+        assert.ok(!retainedRow.content.includes('secret'))
+      } else assert.equal(retainedRow, undefined)
       const cleared = await works.read('s', 'p')
       assert.ok(!cleared || (!JSON.stringify(cleared.state).includes('secret') && !cleared.state.jobs?.length))
       if (!fallback) await works.create('s', 'p', 'new title', 'new body')
@@ -165,7 +170,7 @@ for (const fallback of [false, true]) {
       const current = await works.read('s', 'p')
       assert.ok(!JSON.stringify(current).includes('old generated draft'))
       assert.equal((await works.read('other', 'p'))!.state.title, 'keep title')
-      assert.equal((await ctx.database.get('interlude_qzone_post', { storyId: 'other' }))[0].content, 'keep post')
+      assert.equal((await ctx.database.get('interlude_moment_post', { storyId: 'other' }))[0].content, 'keep post')
       assert.equal((await ctx.database.get('interlude_sticker', {})).length, 1)
       if (fallback) assert.equal(await generated.replace(before, before.generation), false, 'stale CAS cannot restore old work')
     })

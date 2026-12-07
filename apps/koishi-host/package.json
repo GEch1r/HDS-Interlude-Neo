@@ -1,6 +1,6 @@
 {
   "name": "@hdsi/koishi-host",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "description": "Local Koishi host runner for HDSI Neo (Console + Market + Puppeteer + Native Gateway + SQLite)",
   "files": ["koishi.yml"],

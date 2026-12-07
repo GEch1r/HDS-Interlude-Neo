@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onScopeDispose, reactive, ref, watch, type CSSProperties } from 'vue'
+import { isTauri } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+import QuickPairing from './components/QuickPairing.vue'
+import VoiceBubble from './components/VoiceBubble.vue'
 import { useHdsiClient } from './composables/useHdsiClient'
 import MobileIcon from './components/MobileIcon.vue'
 import type {
@@ -7,6 +11,8 @@ import type {
   NativeChatMessage,
   NativeFaceSemantic,
   NativeMomentPost,
+  NativePairingPayload,
+  NativeStickerItem,
   NativeMomentVisibility,
   NativeReactionName,
   ObservationMaskRect,
@@ -25,8 +31,10 @@ const {
   activeMessages,
   activeTyping,
   moments,
-  unreadMomentsCount,
+  unreadMomentsCount, unreadChatCount, setVisibleView,
+  stickers, stickersEnabled, requestStickers, sendSticker, saveAttachmentAsSticker,
   consoleUrl,
+  wsUrl,
   FACE_MAP,
   REACTION_MAP,
   connect,
@@ -49,7 +57,7 @@ const {
 const {
   runtime, preferences: backgroundPreferences, batteryUnrestricted, keepAliveRunning,
   error: backgroundError, webNotificationPermission, minimizeWindow, enterBackground,
-  requestBatteryUnrestricted, refreshBatteryStatus, requestWebNotifications,
+  requestBatteryUnrestricted, refreshBatteryStatus, requestWebNotifications, android,
 } = backgroundRuntime
 
 const activeNav = ref<'chat' | 'contacts' | 'moments'>('chat')
@@ -254,6 +262,8 @@ const replyingTo = ref<NativeChatMessage | null>(null)
 const pendingAttachments = ref<NativeAttachment[]>([])
 const uploading = ref(false)
 const showFacePicker = ref(false)
+const pickerTab = ref<'faces' | 'stickers'>('faces')
+const stickerInput = ref<HTMLInputElement>()
 const activeReactionPickerMsgId = ref<string | null>(null)
 
 const messageListRef = ref<HTMLElement | null>(null)
@@ -279,8 +289,40 @@ const activeCommentPostId = ref<string | null>(null)
 const activeCommentReplyTo = ref<string>('')
 
 const isRecordingAudio = ref(false)
-let mediaRecorder: MediaRecorder | null = null
-let audioChunks: BlobPart[] = []
+const recordingPending = ref(false)
+const recordingElapsed = ref(0)
+const recordingWave = [6, 14, 10, 19, 12, 22, 14, 18, 9, 16, 10, 6]
+let recording: { recorder: MediaRecorder; stream: MediaStream; started: number; durationMs: number; send: boolean } | undefined
+let recordingTimer: ReturnType<typeof setInterval> | undefined
+let activeAudio: HTMLAudioElement | undefined
+let cancelAudioPermission: (() => void) | undefined
+let recordingRevision = 0
+let disposed = false
+
+function claimAudio(audio: HTMLAudioElement) {
+  if (activeAudio !== audio) activeAudio?.pause()
+  activeAudio = audio
+}
+
+const mobileMedia = window.matchMedia('(max-width: 740px)')
+const narrowLayout = ref(mobileMedia.matches)
+function syncLayout(event: MediaQueryListEvent) { narrowLayout.value = event.matches }
+mobileMedia.addEventListener('change', syncLayout)
+const visibleChat = computed(() => narrowLayout.value ? mobileScreen.value === 'conversation' : activeNav.value === 'chat')
+watch([visibleChat, activeNav, activeConversationId], ([chat, nav]) => {
+  setVisibleView(nav === 'moments' ? 'moments' : chat ? 'chat' : null)
+}, { immediate: true })
+watch([visibleChat, activeConversationId], () => {
+  stopVoiceRecording(false)
+  activeAudio?.pause()
+})
+onScopeDispose(() => {
+  disposed = true
+  mobileMedia.removeEventListener('change', syncLayout)
+  cancelAudioPermission?.()
+  stopVoiceRecording(false)
+  activeAudio?.pause()
+})
 
 const filteredConversations = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
@@ -342,7 +384,8 @@ async function backgroundFromSettings() {
 }
 
 function handleAndroidBack(event: Event) {
-  if (showBackgroundModal.value) closeBackgroundModal()
+  if (isRecordingAudio.value) stopVoiceRecording(false)
+  else if (showBackgroundModal.value) closeBackgroundModal()
   else if (showObservationModal.value) closeObservationModal()
   else if (showProfileModal.value) showProfileModal.value = false
   else if (showConnectionModal.value) showConnectionModal.value = false
@@ -374,11 +417,44 @@ function openMobileGatewaySettings() {
   else showConnectionModal.value = true
 }
 
+function navigateTarget(target: unknown) {
+  if (target !== 'chat' && target !== 'moments') return
+  showConnectionModal.value = false
+  showProfileModal.value = false
+  showCharacterInfoDrawer.value = false
+  if (showBackgroundModal.value) closeBackgroundModal()
+  if (showObservationModal.value) closeObservationModal()
+  activeNav.value = target
+  if (target === 'chat') {
+    void nextTick(() => {
+      mobileChatOpen.value = true
+      scrollToBottom()
+    })
+  }
+}
+
+function handleNavigateTarget(event: Event) {
+  navigateTarget((event as CustomEvent).detail)
+}
+
+let removeTargetListener: (() => void) | undefined
 onMounted(() => {
   window.addEventListener('hdsi-android-back', handleAndroidBack)
+  window.addEventListener('hdsi-navigate-target', handleNavigateTarget)
+  android?.navigationReady?.()
+  if (isTauri() && !android) {
+    void listen<string>('hdsi-open-target', event => navigateTarget(event.payload)).then(unlisten => {
+      if (disposed) unlisten()
+      else removeTargetListener = unlisten
+    }).catch(console.warn)
+  }
   connect()
 })
-onScopeDispose(() => window.removeEventListener('hdsi-android-back', handleAndroidBack))
+onScopeDispose(() => {
+  removeTargetListener?.()
+  window.removeEventListener('hdsi-navigate-target', handleNavigateTarget)
+  window.removeEventListener('hdsi-android-back', handleAndroidBack)
+})
 
 function openProfileEditor() {
   profileDraft.userName = profile.userName
@@ -429,6 +505,55 @@ function commitInlineSigEdit() {
 function handleConnectSubmit() {
   connect()
   showConnectionModal.value = false
+}
+
+function connectWithPairing(payload: NativePairingPayload) {
+  Object.assign(profile, {
+    serverUrl: payload.serverUrl,
+    gatewayPath: payload.gatewayPath,
+    userId: payload.userId,
+    userName: payload.userName || payload.userId,
+    token: payload.token ?? '',
+    ...(profile.serverUrl === payload.serverUrl && profile.userId === payload.userId
+      ? {} : { userAvatar: '', userSignature: '' }),
+  })
+  handleConnectSubmit()
+}
+
+function togglePicker(tab: 'faces' | 'stickers' = 'faces') {
+  showFacePicker.value = !showFacePicker.value || pickerTab.value !== tab
+  mobileTrayOpen.value = false
+  pickerTab.value = tab
+  if (showFacePicker.value) requestStickers()
+}
+
+function pickSticker(item: NativeStickerItem) {
+  if (sendSticker(item)) showFacePicker.value = false
+  else showObservationReceipt('请先连接服务端')
+}
+
+function favoriteAttachment(att: NativeAttachment) {
+  if (saveAttachmentAsSticker(att)) {
+    requestStickers()
+    showObservationReceipt('已提交表情收藏')
+  }
+  else showObservationReceipt('收藏不可用，请检查连接')
+  mobileMessageActions.value = null
+}
+
+async function uploadSticker() {
+  const input = stickerInput.value
+  const file = input?.files?.[0]
+  if (!input || !file) return
+  input.value = ''
+  uploading.value = true
+  try {
+    favoriteAttachment(await uploadFile(file))
+  } catch (cause) {
+    showObservationReceipt(cause instanceof Error ? cause.message : '表情上传失败')
+  } finally {
+    uploading.value = false
+  }
 }
 
 async function handleFileSelected(ev: Event) {
@@ -505,12 +630,12 @@ function handleSend(face?: NativeFaceSemantic) {
     showConnectionModal.value = true
     return
   }
-  sendMessage({
+  if (!sendMessage({
     content: text,
     quoteMessageId: replyingTo.value?.messageId,
     attachments: [...pendingAttachments.value],
     nativeFace: face,
-  })
+  })) return
   draftText.value = ''
   replyingTo.value = null
   pendingAttachments.value = []
@@ -572,41 +697,125 @@ function handleMobileKeydown(ev: KeyboardEvent) {
   if (!uploading.value) handleSend()
 }
 
-async function toggleVoiceRecording() {
-  if (isRecordingAudio.value) {
-    mediaRecorder?.stop()
-    isRecordingAudio.value = false
+function requestAudioPermission() {
+  if (!android?.ensureAudioPermission) return Promise.resolve(true)
+  return new Promise<boolean>((resolve, reject) => {
+    const eventName = 'hdsi-android-audio-permission'
+    function receive(event: Event) { finish((event as CustomEvent).detail === true) }
+    function cleanup() {
+      window.removeEventListener(eventName, receive)
+      cancelAudioPermission = undefined
+    }
+    function finish(granted: boolean) {
+      cleanup()
+      resolve(granted)
+    }
+    cancelAudioPermission = () => finish(false)
+    window.addEventListener(eventName, receive)
+    try {
+      if (android?.ensureAudioPermission?.()) finish(true)
+    } catch (cause) {
+      cleanup()
+      reject(cause)
+    }
+  })
+}
+
+function stopVoiceRecording(send: boolean) {
+  recordingRevision += 1
+  cancelAudioPermission?.()
+  const current = recording
+  if (!current) return
+  recording = undefined
+  current.send = send
+  current.durationMs = Math.max(1, Math.round(performance.now() - current.started))
+  isRecordingAudio.value = false
+  clearInterval(recordingTimer)
+  if (current.recorder.state !== 'inactive') current.recorder.stop()
+  if (!send) current.stream.getTracks().forEach(track => track.stop())
+}
+
+function formatRecordingTime(ms: number) {
+  const seconds = Math.floor(ms / 1000)
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
+}
+
+async function startVoiceRecording() {
+  if (isRecordingAudio.value || recordingPending.value || uploading.value) return
+  showFacePicker.value = false
+  mobileTrayOpen.value = false
+  if (status.value !== 'connected') {
+    showConnectionModal.value = true
     return
   }
+  const revision = ++recordingRevision
+  const conversationId = activeConversationId.value
+  const endpoint = wsUrl.value
+  const userId = profile.userId
+  const isCurrentConversation = () => !disposed && activeConversationId.value === conversationId
+    && wsUrl.value === endpoint && profile.userId === userId
+  recordingPending.value = true
+  let stream: MediaStream | undefined
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-    audioChunks = []
-    mediaRecorder = new MediaRecorder(stream)
-    mediaRecorder.ondataavailable = e => {
-      if (e.data.size > 0) audioChunks.push(e.data)
+    const granted = await requestAudioPermission()
+    if (revision !== recordingRevision) return
+    if (!granted) throw new Error('未授予麦克风权限')
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    if (revision !== recordingRevision) {
+      stream.getTracks().forEach(track => track.stop())
+      return
     }
-    mediaRecorder.onstop = async () => {
-      stream.getTracks().forEach(t => t.stop())
-      if (!audioChunks.length) return
-      const mime = mediaRecorder?.mimeType || 'audio/ogg'
-      const ext = mime.includes('wav') ? 'wav' : mime.includes('mp4') ? 'm4a' : 'ogg'
-      const blob = new Blob(audioChunks, { type: mime })
-      const file = new File([blob], `voice-${Date.now()}.${ext}`, { type: mime })
-      uploading.value = true
+    const recorder = new MediaRecorder(stream)
+    const chunks: BlobPart[] = []
+    const current = { recorder, stream, started: performance.now(), durationMs: 0, send: false }
+    recorder.ondataavailable = event => {
+      if (event.data.size) chunks.push(event.data)
+    }
+    recorder.onerror = () => {
+      if (recording === current) stopVoiceRecording(false)
+      showObservationReceipt('录音失败，请重试')
+    }
+    recorder.onstop = async () => {
+      current.stream.getTracks().forEach(track => track.stop())
+      if (recording === current) stopVoiceRecording(false)
+      if (!current.send) return
+      if (!chunks.length || !isCurrentConversation()) {
+        recordingPending.value = false
+        return
+      }
+      const mime = recorder.mimeType || 'audio/webm'
+      const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : mime.includes('wav') ? 'wav' : 'webm'
+      const file = new File(chunks, `voice-${Date.now()}.${ext}`, { type: mime })
       try {
-        const att = await uploadFile(file)
-        sendMessage({ content: '', attachments: [att] })
-      } catch (err: any) {
-        alert(err?.message || '语音发送失败')
+        const att = await uploadFile(file, { durationMs: current.durationMs })
+        if (isCurrentConversation() && !sendMessage({ content: '', attachments: [att] })) {
+          pendingAttachments.value.push(att)
+          showObservationReceipt('连接中断，语音已保留在输入区')
+        }
+      } catch (cause) {
+        if (!disposed) showObservationReceipt(cause instanceof Error ? cause.message : '语音发送失败')
       } finally {
-        uploading.value = false
+        recordingPending.value = false
       }
     }
-    mediaRecorder.start()
+    recorder.start()
+    recording = current
+    recordingElapsed.value = 0
     isRecordingAudio.value = true
-  } catch {
-    alert('无法获取麦克风权限')
+    recordingTimer = setInterval(() => { recordingElapsed.value = performance.now() - current.started }, 200)
+  } catch (cause) {
+    stream?.getTracks().forEach(track => track.stop())
+    if (revision === recordingRevision) {
+      showObservationReceipt(cause instanceof Error ? cause.message : '无法使用麦克风')
+    }
+  } finally {
+    recordingPending.value = false
   }
+}
+
+function finishVoiceRecording() {
+  recordingPending.value = true
+  stopVoiceRecording(true)
 }
 
 function formatClock(iso: string) {
@@ -761,6 +970,7 @@ function openExternalConsole() {
             <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8">
               <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
             </svg>
+            <span v-if="unreadChatCount" class="rail-badge">{{ unreadChatCount > 99 ? '99+' : unreadChatCount }}</span>
           </button>
 
           <button
@@ -860,6 +1070,7 @@ function openExternalConsole() {
             <div class="session-info">
               <div class="session-row-top">
                 <span class="session-title">{{ conv.title }}</span>
+                <span v-if="conv.unreadCount" class="desktop-session-badge">{{ conv.unreadCount > 99 ? '99+' : conv.unreadCount }}</span>
                 <span v-if="conv.lastMessage" class="session-time">{{ formatClock(conv.lastMessage.createdAt) }}</span>
               </div>
               <div class="session-preview">
@@ -1191,7 +1402,7 @@ function openExternalConsole() {
               </div>
 
               <div class="msg-content-wrap" :class="{ 'mobile-show-message-actions': mobileMessageActions === msg.messageId }">
-                <div class="qq-bubble">
+                <div class="qq-bubble" :class="{ 'media-only': !msg.content && !msg.quote && msg.attachments?.length && msg.attachments.every(att => att.kind === 'sticker' || att.kind === 'audio') }">
                   <div v-if="msg.quote" class="qq-quote">
                     <span class="qq-quote-name">{{ msg.quote.senderName }}：</span>
                     <span>{{ msg.quote.preview }}</span>
@@ -1208,12 +1419,8 @@ function openExternalConsole() {
                         :class="att.kind === 'sticker' ? 'qq-sticker' : 'qq-img'"
                         loading="lazy"
                       />
-                      <audio
-                        v-else-if="att.kind === 'audio'"
-                        controls
-                        :src="resolveMediaUrl(att.url)"
-                        class="qq-audio"
-                      />
+                      <VoiceBubble v-else-if="att.kind === 'audio'" :src="resolveMediaUrl(att.url)"
+                        :duration-ms="att.durationMs" @play="claimAudio" />
                       <a
                         v-else
                         :href="resolveMediaUrl(att.url)"
@@ -1227,6 +1434,12 @@ function openExternalConsole() {
                   </div>
 
                   <div class="bubble-actions" @click.stop>
+                    <template v-if="stickersEnabled">
+                      <template v-for="(att, index) in msg.attachments" :key="att.id">
+                        <button v-if="att.kind === 'image' || att.kind === 'sticker'" type="button"
+                          @click="favoriteAttachment(att)">收藏表情{{ msg.attachments!.length > 1 ? ' ' + (index + 1) : '' }}</button>
+                      </template>
+                    </template>
                     <button title="回复" @click="replyingTo = msg; mobileMessageActions = null">↩</button>
                     <button
                       title="贴表情"
@@ -1266,15 +1479,38 @@ function openExternalConsole() {
 
         <!-- Bottom Split Input Area -->
         <footer class="qq-input-pane">
+          <input ref="stickerInput" type="file" accept="image/*" hidden @change="uploadSticker" />
           <div v-if="showFacePicker" class="qq-face-popover" @click.stop>
-            <button
-              v-for="(emoji, fKey) in FACE_MAP"
-              :key="fKey"
-              :title="fKey"
-              @click="handleSend(fKey as NativeFaceSemantic)"
-            >
-              {{ emoji }}
-            </button>
+            <div class="picker-tabs" aria-label="表情类型">
+              <button type="button" :aria-pressed="pickerTab === 'faces'" @click="pickerTab = 'faces'">默认表情</button>
+              <button type="button" :aria-pressed="pickerTab === 'stickers'" @click="pickerTab = 'stickers'; requestStickers()">我的表情</button>
+            </div>
+            <div v-if="pickerTab === 'faces'" class="picker-grid">
+              <button v-for="(emoji, fKey) in FACE_MAP" :key="fKey" type="button" :title="fKey"
+                @click="handleSend(fKey as NativeFaceSemantic)">{{ emoji }}</button>
+            </div>
+            <template v-else>
+              <div v-if="stickersEnabled" class="picker-grid">
+                <button v-for="item in stickers" :key="item.assetId" type="button" :title="item.name" @click="pickSticker(item)">
+                  <img :src="resolveMediaUrl(item.url)" :alt="item.name" />
+                </button>
+                <button type="button" class="sticker-upload" :disabled="uploading || status !== 'connected'"
+                  @click="stickerInput?.click()">＋ 上传表情</button>
+              </div>
+              <p v-if="status !== 'connected'">连接服务端后可查看表情。</p>
+              <p v-else-if="!stickersEnabled">服务端暂未启用表情收藏。</p>
+              <p v-else-if="!stickers.length">上传图片，或在聊天中选择「收藏表情」。</p>
+            </template>
+          </div>
+          <div v-if="isRecordingAudio" class="recording-strip">
+            <span class="recording-indicator">录音中</span>
+            <time>{{ formatRecordingTime(recordingElapsed) }}</time>
+            <span class="recording-wave" aria-hidden="true">
+              <i v-for="(height, index) in recordingWave" :key="index"
+                :style="{ height: height + 'px', animationDelay: index * 60 + 'ms' }" />
+            </span>
+            <button type="button" class="btn-secondary" @click="stopVoiceRecording(false)">丢弃</button>
+            <button type="button" class="btn-primary" @click="finishVoiceRecording">确认发送</button>
           </div>
 
           <div class="qq-toolbar chat-toolbar">
@@ -1282,7 +1518,7 @@ function openExternalConsole() {
               <input ref="imageInputRef" type="file" multiple accept="image/*" hidden @change="handleFileSelected" />
               <input ref="fileInputRef" type="file" multiple accept="*/*" hidden @change="handleFileSelected" />
 
-              <button class="tb-icon" title="表情" @click.stop="showFacePicker = !showFacePicker">
+              <button class="tb-icon" title="表情" @click.stop="togglePicker()">
                 <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7">
                   <circle cx="12" cy="12" r="10"/>
                   <path d="M8 14s1.5 2 4 2 4-2 4-2"/>
@@ -1309,7 +1545,7 @@ function openExternalConsole() {
                 class="tb-icon"
                 :class="{ recording: isRecordingAudio }"
                 title="语音消息"
-                @click="toggleVoiceRecording"
+                @click="startVoiceRecording" :disabled="recordingPending || isRecordingAudio || uploading"
               >
                 <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7">
                   <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
@@ -1380,13 +1616,14 @@ function openExternalConsole() {
           </div>
 
           <div class="mobile-only mobile-input-bar">
-            <button type="button" class="mobile-icon-btn" :class="{ 'mobile-recording': isRecordingAudio }" :aria-label="isRecordingAudio ? '结束录音' : '语音消息'" :aria-pressed="isRecordingAudio" @click="toggleVoiceRecording"><MobileIcon name="mic" /></button>
+            <button type="button" class="mobile-icon-btn" :class="{ 'mobile-recording': isRecordingAudio }" aria-label="开始录音" :aria-pressed="isRecordingAudio" @click="startVoiceRecording" :disabled="recordingPending || isRecordingAudio || uploading"><MobileIcon name="mic" /></button>
             <textarea v-model="draftText" rows="1" class="mobile-editor" aria-label="消息输入" enterkeyhint="send" @keydown="handleMobileKeydown" @paste="handlePaste" @focus="mobileTrayOpen = false; showFacePicker = false" />
-            <button type="button" class="mobile-icon-btn" aria-label="表情" :aria-expanded="showFacePicker" @click.stop="showFacePicker = !showFacePicker; mobileTrayOpen = false"><MobileIcon name="smile" /></button>
+            <button type="button" class="mobile-icon-btn" aria-label="表情" :aria-expanded="showFacePicker" @click.stop="togglePicker()"><MobileIcon name="smile" /></button>
             <button v-if="draftText.trim() || pendingAttachments.length" type="button" class="mobile-send" :disabled="uploading" @click="handleSend()">{{ uploading ? '发送中' : '发送' }}</button>
             <button v-else type="button" class="mobile-icon-btn" aria-label="聊天更多操作" :aria-expanded="mobileTrayOpen" @click="mobileTrayOpen = !mobileTrayOpen; showFacePicker = false"><MobileIcon name="circlePlus" /></button>
           </div>
           <div v-if="mobileTrayOpen" class="mobile-only mobile-chat-tray">
+            <button type="button" @click="togglePicker('stickers')"><MobileIcon name="smile" />我的表情</button>
             <button type="button" @click="imageInputRef?.click(); mobileTrayOpen = false"><MobileIcon name="image" />相册图片</button>
             <button type="button" @click="fileInputRef?.click(); mobileTrayOpen = false"><MobileIcon name="file" />文件</button>
             <button type="button" :disabled="snapshotPending" @click="quickObservationSnapshot(); mobileTrayOpen = false"><MobileIcon name="camera" />拍环境快照</button>
@@ -1423,7 +1660,8 @@ function openExternalConsole() {
     </div>
     <nav class="mobile-only mobile-tabbar" aria-label="主导航">
       <button v-for="tab in mobileTabs" :key="tab.id" type="button" :aria-current="activeNav === tab.id ? 'page' : undefined" @click="activeNav = tab.id">
-        <span><MobileIcon :name="tab.icon" /><i v-if="tab.id === 'moments' && unreadMomentsCount > 0" class="mobile-moments-dot" :aria-label="`${unreadMomentsCount} 条未读动态`" /></span>
+        <span><MobileIcon :name="tab.icon" /><i v-if="(tab.id === 'moments' && unreadMomentsCount) || (tab.id === 'chat' && unreadChatCount)" class="mobile-moments-dot"
+          :aria-label="tab.id === 'chat' ? unreadChatCount + ' 条未读消息' : unreadMomentsCount + ' 条未读动态'" /></span>
         {{ tab.label }}
       </button>
     </nav>
@@ -1573,6 +1811,7 @@ function openExternalConsole() {
           <button class="tb-icon" @click="showConnectionModal = false">✕</button>
         </div>
         <div class="modal-body">
+          <QuickPairing @pair="connectWithPairing" />
           <div class="form-row-2">
             <label class="form-field">
               <span>服务端地址</span>
@@ -2559,14 +2798,45 @@ function openExternalConsole() {
 }
 
 .qq-sticker {
-  max-width: 140px;
-  max-height: 140px;
+  max-width: 136px;
+  max-height: 136px;
   object-fit: contain;
 }
 
-.qq-audio {
-  max-width: 240px;
-  height: 34px;
+.qq-window .qq-bubble.media-only {
+  padding: 0;
+  background: transparent;
+}
+.desktop-session-badge {
+  background: var(--qq-danger);
+  color: #fff;
+  border-radius: 10px;
+  padding: 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+.recording-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--qq-border);
+}
+.recording-strip time { font-variant-numeric: tabular-nums; }
+.recording-indicator { color: var(--qq-danger); }
+.recording-wave { display: flex; align-items: center; gap: 3px; margin-inline-end: auto; }
+.recording-wave i {
+  width: 3px;
+  border-radius: 3px;
+  background: var(--qq-danger);
+  animation: recording-wave .6s ease-in-out alternate infinite;
+}
+@keyframes recording-wave { to { transform: scaleY(.35); } }
+@media (prefers-reduced-motion: reduce) {
+  .recording-wave i { animation: none; }
+}
+@media (max-width: 740px) {
+  .desktop-session-badge { display: none; }
 }
 
 .qq-file {
@@ -2667,8 +2937,9 @@ function openExternalConsole() {
   border: 1px solid var(--qq-border);
   border-radius: 10px;
   padding: 8px 10px;
-  display: flex;
+  display: grid;
   gap: 6px;
+  width: min(320px, calc(100% - 28px));
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
   z-index: 25;
 }
@@ -2682,7 +2953,27 @@ function openExternalConsole() {
   cursor: pointer;
 }
 
-.qq-face-popover button:hover { background: rgba(255, 255, 255, 0.08); }
+.qq-face-popover button:hover,
+.qq-face-popover button[aria-pressed="true"] { background: rgba(255, 255, 255, 0.08); }
+
+.picker-tabs { display: flex; gap: 4px; }
+.picker-tabs button, .qq-face-popover .sticker-upload {
+  color: var(--qq-text);
+  font-size: 13px;
+  padding: 6px 8px;
+}
+.picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(42px, 1fr));
+  gap: 4px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+.picker-grid button { min-height: 42px; }
+.picker-grid img { display: block; width: 100%; height: 36px; object-fit: contain; }
+.picker-grid .sticker-upload { grid-column: span 2; }
+.qq-face-popover p { margin: 0; color: var(--qq-text-sub); }
+.bubble-actions { white-space: nowrap; }
 
 .qq-toolbar {
   height: 38px;

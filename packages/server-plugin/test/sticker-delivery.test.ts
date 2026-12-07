@@ -10,7 +10,7 @@ const BS = String.fromCharCode(92)
 test('stickerFileUrl 产出三斜杠标准形(Linux/Windows/冗余斜杠)', () => {
   assert.equal(stickerFileUrl('/root/hds-koishi/data/hds-interlude/stickers/a.png'),
     'file:///root/hds-koishi/data/hds-interlude/stickers/a.png')
-  assert.equal(stickerFileUrl(['C:', 'dev', 'data', 'a.png'].join(BS)),
+  assert.equal(stickerFileUrl(['C:', 'example', 'data', 'a.png'].join(BS)),
     'file:///C:/example/data/a.png')
   assert.equal(stickerFileUrl('///root/x.png'), 'file:///root/x.png')
 })

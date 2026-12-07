@@ -8,19 +8,19 @@
 
 | 当前版本 | 适用平台 | 开发语言 | 许可证 |
 | --- | --- | --- | --- |
-| [2.1.0](https://gitee.com/MomoiCore/HDS-Interlude/releases) | [Koishi 4](https://koishi.chat/) | [TypeScript](https://www.typescriptlang.org/) | [AGPL-3.0](LICENSE) |
+| [2.2.0](https://gitee.com/MomoiCore/HDS-Interlude/releases) | [Koishi 4](https://koishi.chat/) | [TypeScript](https://www.typescriptlang.org/) | [AGPL-3.0](LICENSE) |
 
-**[快速开始](BEGINNER_GUIDE.md) · [一条龙向导](新人上手一条龙配置服务v2.1.0.html) · [下载发行版](https://gitee.com/MomoiCore/HDS-Interlude/releases) · [更新记录](docs/CHANGELOG.md)**
+**[快速开始](BEGINNER_GUIDE.md) · [一条龙向导](新人上手一条龙配置服务v2.2.0.html) · [下载发行版](https://gitee.com/MomoiCore/HDS-Interlude/releases) · [更新记录](docs/CHANGELOG.md)**
 
 HDS Interlude 是一个面向 Koishi 一对一与多参与者场景的持续叙事聊天框架。它让用户消息、角色的沉默、延迟回复、主动联系和自动推进，都成为同一段生活剧本中自然可见的部分，并由一次主叙事写作连贯地决定。
 
-### 2.1.0 正式版
+### 2.2.0 正式版
 
 - **私聊逐泡恢复更可靠**：剧本和待发计划同事务提交；新消息取消一组气泡后，不会漏掉同故事其他参与者的到期消息。
 - **后台任务不再占住故事队列等待外部服务**：到期网页与 QQ 空间操作在队列外等待；浏览器有总时限，原生 QQ 空间回执超时记为「结果未知」且不盲目重试，天气轮询不重复入队。
 - **群投递补偿与日志更准确**：补偿不再把群当成私聊账户；日志区分剧本提交、回复排程、发送开始和平台确认，默认不展开模型响应正文。
 
-`2.1.0` 是 HDSI Neo 的客户端后台运行版本。Windows 支持托盘保活，Android 支持前台保活服务和消息通知。完整增量见 [更新记录](docs/CHANGELOG.md)。使用本地包升级后，请重载插件并刷新 Koishi Console。
+`2.2.0` 是 HDSI Neo 的客户端后台运行版本。Windows 支持托盘保活，Android 支持前台保活服务和消息通知。完整增量见 [更新记录](docs/CHANGELOG.md)。使用本地包升级后，请重载插件并刷新 Koishi Console。
 
 历史兼容说明：rc12 起支持可选的 Anthropic Messages 自定义协议。该协议仍属于 `openai-compatible` 自定义连接，不是独立的官方 Provider 模式。详见 [rc12 适配说明](docs/development/ANTHROPIC_MESSAGES_RC12.md)、[更新记录](docs/CHANGELOG.md) 与 [文档索引](docs/README.md)。
 
@@ -343,22 +343,22 @@ OneBot 模式采用显式白名单：启用后，绑定的机器人 QQ 账号和
 
 ### 从 npm 安装
 
-如果所用 npm 源已提供 `2.1.0`，可在 Koishi 项目根目录按包管理器选择其一：
+如果所用 npm 源已提供 `2.2.0`，可在 Koishi 项目根目录按包管理器选择其一：
 
 ```bash
-npm install --save-exact koishi-plugin-hds-interlude@2.1.0
+npm install --save-exact koishi-plugin-hds-interlude@2.2.0
 # 使用 Yarn 4 的 Koishi Desktop 实例请改用：
-corepack yarn add --exact koishi-plugin-hds-interlude@2.1.0
+corepack yarn add --exact koishi-plugin-hds-interlude@2.2.0
 ```
 
 若所用源尚未提供本版，请使用下面的本地安装方式。然后在 Koishi Console 添加 `hds-interlude` 插件并完成配置。
 
 ### 本地 tgz 安装
 
-安装前请确认 `koishi-plugin-hds-interlude-2.1.0.tgz` 的实际位置，并用随包的 SHA-256 清单校验。Koishi Desktop 实例请在实例目录使用项目的 Yarn 4 更新 `package.json` 和 `yarn.lock`，不要混用 npm：
+安装前请确认 `koishi-plugin-hds-interlude-2.2.0.tgz` 的实际位置，并用随包的 SHA-256 清单校验。Koishi Desktop 实例请在实例目录使用项目的 Yarn 4 更新 `package.json` 和 `yarn.lock`，不要混用 npm：
 
 ```powershell
-corepack yarn add --exact "koishi-plugin-hds-interlude@file:C:/Downloads/koishi-plugin-hds-interlude-2.1.0.tgz"
+corepack yarn add --exact "koishi-plugin-hds-interlude@file:C:/Downloads/koishi-plugin-hds-interlude-2.2.0.tgz"
 ```
 
 将 `C:/Downloads` 换成安装包的实际目录。安装后重载插件或重启 Desktop，并刷新 Koishi Console。

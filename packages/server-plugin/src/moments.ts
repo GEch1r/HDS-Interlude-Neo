@@ -94,6 +94,38 @@ export interface MomentsActionRequest {
   visibility?: NativeMomentVisibility
 }
 
+export function evaluateMomentsCadence(rows: MomentPostRow[], req: MomentsActionRequest, cfg: MomentsConfig, selfId: string, now: Date): { allowed: boolean; reason?: string } {
+  const cutoff = now.getTime() - 24 * 60 * 60_000
+  const recent = (date: Date | string) => {
+    const time = new Date(date).getTime()
+    return time > cutoff && time <= now.getTime()
+  }
+  if (!cfg.enabled) return { allowed: false, reason: 'disabled' }
+  if (req.action === 'post') {
+    if (!cfg.characterCanPost) return { allowed: false, reason: 'posting-disabled' }
+    const posts = rows.filter(row => row.authorRole === 'character' && row.authorId === selfId && recent(row.createdAt))
+    if (posts.length >= cfg.dailyPostCap) return { allowed: false, reason: 'daily-post-cap' }
+    if (posts.some(row => now.getTime() - new Date(row.createdAt).getTime() < cfg.minIntervalMinutes * 60_000)) {
+      return { allowed: false, reason: 'post-cooldown' }
+    }
+  } else {
+    const target = rows.find(row => row.postId === req.postId)
+    if (!target) return { allowed: false, reason: 'missing-post' }
+    const isCharacterComment = (comment?: NativeMomentComment) => comment?.authorRole === 'character' && comment.authorId === selfId
+    if (req.action === 'like' && target.likes?.some(like => like.userId === selfId)) {
+      return { allowed: false, reason: 'duplicate-like' }
+    }
+    if (req.action === 'comment' && isCharacterComment(target.comments?.at(-1))) {
+      return { allowed: false, reason: 'consecutive-comment' }
+    }
+    const interactions = rows.reduce((count, row) => count
+      + (row.likes ?? []).filter(like => like.userId === selfId && recent(like.createdAt)).length
+      + (row.comments ?? []).filter(comment => isCharacterComment(comment) && recent(comment.createdAt)).length, 0)
+    if (interactions >= cfg.dailyInteractCap) return { allowed: false, reason: 'daily-interaction-cap' }
+  }
+  return { allowed: true }
+}
+
 export function momentsIntentFromPayload(payload: unknown): MomentsActionRequest | null {
   if (!payload || typeof payload !== 'object') return null
   const row = payload as Record<string, unknown>

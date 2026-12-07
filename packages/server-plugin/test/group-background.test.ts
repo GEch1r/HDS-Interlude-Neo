@@ -395,14 +395,12 @@ test('I-6b 背景过滤：后台参与 off 排除，background/active 均进入�
   const { InterludeService } = await import('../src/service')
   const service: any = Object.create(InterludeService.prototype)
   const now = new Date('2026-11-10T12:00:00Z')
-  service.config = {
-    onebot: { groupChats: [
-      { groupId: '100', label: 'always 群', enabled: true, responseMode: 'always' },
-      { groupId: '200', label: 'mention-only 群', enabled: true, responseMode: 'mention-only' },
-      { groupId: '300', label: '定向但可见', enabled: true, responseMode: 'mention-only', backgroundParticipation: 'background' },
-      { groupId: '400', label: '已停用', enabled: false, responseMode: 'always' },
-    ] },
-  }
+  service.groupRules = () => [
+    { groupId: '100', label: 'always 群', enabled: true, responseMode: 'always' },
+    { groupId: '200', label: 'mention-only 群', enabled: true, responseMode: 'mention-only' },
+    { groupId: '300', label: '定向但可见', enabled: true, responseMode: 'mention-only', backgroundParticipation: 'background' },
+    { groupId: '400', label: '已停用', enabled: false, responseMode: 'always' },
+  ]
   service.dbGet = async (_t: string, query: any) => {
     const variants = query['metadata.groupId'].$in as string[]
     const groupId = variants[0]

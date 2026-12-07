@@ -15,7 +15,8 @@ async function persist(decision: NarrativeDecision, phase: NarrativePhase = 'adv
   const entries: any[] = [], intents: any[] = [], warnings: any[] = []
   const host: any = Object.assign(Object.create(InterludeService.prototype), {
     config: { runtime: { ...Config.dict.runtime({}), allowProactiveMessages: true, ...runtime },
-      sharedStory: { maxCrossConversationActions: 8 }, onebot: { groupChats: [{ enabled: true, groupId: '123' }] }, agency },
+      sharedStory: { maxCrossConversationActions: 8 }, agency },
+    groupRules: () => [{ enabled: true, groupId: '123' }],
     participants: async () => ['alice', 'bob'].map(id => ({ id, state: {}, updatedAt: now })),
     canHandleParticipant: () => true, shouldRefreshContinuity: () => false,
     activeScene: async () => null, pruneWorkingDetails: (value: any) => value ?? [],

@@ -13,10 +13,11 @@ import {
   type NativeMomentVisibility,
   type NativeReactionName,
   type NativeServerFrame,
+  type NativeStickerItem,
   type NativeUserIdentity,
 } from '@hdsi/protocol'
 import { useEnvironmentObservation } from './useEnvironmentObservation'
-import { useBackgroundRuntime } from './useBackgroundRuntime'
+import { useBackgroundRuntime, type NotificationTarget } from './useBackgroundRuntime'
 
 export interface ConnectionProfile {
   serverUrl: string
@@ -83,6 +84,17 @@ export function useHdsiClient() {
   const typingMap = reactive<Record<string, boolean>>({})
   const moments = ref<NativeMomentPost[]>([])
   const unreadMomentsCount = ref(0)
+  const unreadChatCount = computed(() => conversations.value.reduce((sum, conv) => sum + (conv.unreadCount ?? 0), 0))
+  const stickers = ref<NativeStickerItem[]>([])
+  const stickersEnabled = ref(false)
+  let visibleView: NotificationTarget | null = null
+  let connectionKey = ''
+  let reconnectAttempt = 0
+  let heartbeat: ReturnType<typeof setTimeout> | undefined
+  let heartbeatTs = 0
+  let authTimeout: ReturnType<typeof setTimeout> | undefined
+  let syncOnPong = false
+  const historyCursors = new Map<string, number>()
   const latestSeq = ref(0)
 
   let socket: WebSocket | null = null
@@ -124,7 +136,11 @@ export function useHdsiClient() {
   watch(observation.stateReport, reportObservationState)
   document.addEventListener('visibilitychange', reconnectWhenVisible)
   window.addEventListener('online', recoverConnection)
+  window.addEventListener('hdsi-android-resume', recoverConnection)
+  window.addEventListener('focus', markVisibleRead)
   onScopeDispose(() => {
+    window.removeEventListener('hdsi-android-resume', recoverConnection)
+    window.removeEventListener('focus', markVisibleRead)
     document.removeEventListener('visibilitychange', reconnectWhenVisible)
     window.removeEventListener('online', recoverConnection)
     disconnect()
@@ -170,7 +186,7 @@ export function useHdsiClient() {
     }
     const conv = conversations.value.find(c => c.conversationId === msg.conversationId)
     if (conv) {
-      conv.lastMessage = msg
+      conv.lastMessage = list[list.length - 1]
     } else {
       conversations.value.push({
         conversationId: msg.conversationId,
@@ -184,18 +200,34 @@ export function useHdsiClient() {
     return idx < 0
   }
 
-  function upsertMoment(post: NativeMomentPost, isNew = false) {
+  function upsertMoment(post: NativeMomentPost) {
     const idx = moments.value.findIndex(p => p.postId === post.postId)
     if (idx >= 0) {
       moments.value[idx] = post
     } else {
       moments.value.unshift(post)
       moments.value.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-      if (isNew && post.authorRole === 'character') {
-        unreadMomentsCount.value += 1
-      }
     }
     return idx < 0
+  }
+
+  function isReading(view: NotificationTarget) {
+    return visibleView === view && backgroundRuntime.isForeground()
+  }
+
+  function markVisibleRead() {
+    if (isReading('chat') && activeConversation.value) activeConversation.value.unreadCount = 0
+    if (isReading('moments')) unreadMomentsCount.value = 0
+  }
+
+  function setVisibleView(view: NotificationTarget | null) {
+    visibleView = view
+    markVisibleRead()
+  }
+
+  function notifyMoment(sender: string, preview: string) {
+    if (!isReading('moments')) unreadMomentsCount.value += 1
+    backgroundRuntime.notifyIfBackground(sender, preview, 'moments')
   }
 
   function sendFrame(frame: NativeClientFrame) {
@@ -212,21 +244,76 @@ export function useHdsiClient() {
     observation.updateServerPolicy()
   }
 
-  function ping() {
-    return sendFrame({ type: 'ping', ts: Date.now() })
+  function clearHeartbeat() {
+    clearTimeout(heartbeat)
+    heartbeat = undefined
+    clearTimeout(authTimeout)
+    syncOnPong = false
+  }
+
+  function ping(replacePending = false) {
+    if (heartbeat !== undefined && !replacePending) return
+    const current = socket
+    heartbeatTs = Math.max(Date.now(), heartbeatTs + 1)
+    if (!sendFrame({ type: 'ping', ts: heartbeatTs })) return
+    clearTimeout(heartbeat)
+    heartbeat = setTimeout(() => {
+      if (socket === current) current?.close()
+    }, 4_000)
+  }
+
+  function requestIncrementalHistory(convId: string, afterSeq: number) {
+    historyCursors.set(convId, afterSeq)
+    sendFrame({ type: 'sync-history', conversationId: convId, afterSeq, limit: 150 })
+  }
+
+  function syncOnReconnect() {
+    for (const conv of conversations.value) {
+      const id = conv.conversationId
+      const list = messagesMap[id]
+      if (historyCursors.has(id)) continue
+      if (list?.length) requestIncrementalHistory(id, list.reduce((max, msg) => Math.max(max, msg.seq), list[0].seq))
+      else sendFrame({ type: 'sync-history', conversationId: id, limit: 100 })
+    }
+    syncMoments()
+    requestStickers()
   }
 
   function recoverConnection() {
+    markVisibleRead()
+    reconnectAttempt = 0
     if (manualDisconnect) return
-    if (status.value === 'connected' && ping()) return
-    connect()
+    if (status.value === 'connected' && socket?.readyState === WebSocket.OPEN) {
+      if (!syncOnPong) {
+        syncOnPong = true
+        ping(true)
+      }
+    } else if (socket?.readyState !== WebSocket.OPEN && socket?.readyState !== WebSocket.CONNECTING) {
+      connect()
+    }
   }
 
   function reconnectWhenVisible() {
-    if (document.visibilityState === 'visible') recoverConnection()
+    if (!document.hidden) recoverConnection()
   }
 
-  function connect() {
+  function connect(resetBackoff = true) {
+    if (resetBackoff) reconnectAttempt = 0
+    clearHeartbeat()
+    historyCursors.clear()
+    const key = JSON.stringify([normalizedHttpBase.value.full, profile.userId.trim() || 'owner'])
+    if (key !== connectionKey) {
+      connectionKey = key
+      for (const id of Object.keys(messagesMap)) delete messagesMap[id]
+      for (const id of Object.keys(typingMap)) delete typingMap[id]
+      activeConversationId.value = ''
+      conversations.value = []
+      moments.value = []
+      unreadMomentsCount.value = 0
+      currentUser.value = null
+      stickers.value = []
+      stickersEnabled.value = false
+    }
     saveProfile()
     manualDisconnect = false
     clearObservationConnection()
@@ -255,6 +342,9 @@ export function useHdsiClient() {
     }
 
     const connectedSocket = socket
+    authTimeout = setTimeout(() => {
+      if (socket === connectedSocket) connectedSocket.close()
+    }, 12_000)
     const httpBase = normalizedHttpBase.value.full
     const token = profile.token.trim()
     connectedSocket.onopen = () => {
@@ -270,7 +360,7 @@ export function useHdsiClient() {
         token: token || undefined,
       })
       if (pingTimer) clearInterval(pingTimer)
-      pingTimer = setInterval(ping, 20_000)
+      pingTimer = setInterval(() => ping(), 20_000)
     }
 
     connectedSocket.onmessage = (ev) => {
@@ -297,6 +387,8 @@ export function useHdsiClient() {
     connectedSocket.onclose = () => {
       if (socket !== connectedSocket) return
       socket = null
+      clearHeartbeat()
+      historyCursors.clear()
       clearObservationConnection()
       if (pingTimer) {
         clearInterval(pingTimer)
@@ -305,9 +397,11 @@ export function useHdsiClient() {
       character.value.online = false
       if (!manualDisconnect) {
         if (status.value !== 'error') status.value = 'disconnected'
+        const baseDelay = [1_200, 2_500, 5_000, 8_000][Math.min(reconnectAttempt++, 3)]
+        const delay = Math.min(8_000, baseDelay * (0.9 + Math.random() * 0.2))
         reconnectTimer = setTimeout(() => {
-          if (!manualDisconnect) connect()
-        }, 3_500)
+          if (!manualDisconnect) connect(false)
+        }, delay)
       } else {
         status.value = 'disconnected'
       }
@@ -316,6 +410,8 @@ export function useHdsiClient() {
 
   function disconnect() {
     manualDisconnect = true
+    clearHeartbeat()
+    historyCursors.clear()
     clearObservationConnection()
     if (reconnectTimer) {
       clearTimeout(reconnectTimer)
@@ -336,6 +432,8 @@ export function useHdsiClient() {
   function handleServerFrame(frame: NativeServerFrame) {
     switch (frame.type) {
       case 'auth-ok': {
+        clearTimeout(authTimeout)
+        reconnectAttempt = 0
         status.value = 'connected'
         ping()
         reportObservationState()
@@ -347,19 +445,32 @@ export function useHdsiClient() {
         saveProfile()
 
         character.value = frame.character
-        conversations.value = frame.conversations
+        const unreadByConversation = new Map(conversations.value.map(conv => [conv.conversationId, conv.unreadCount]))
+        conversations.value = frame.conversations.map(conv => ({
+          ...conv, unreadCount: unreadByConversation.get(conv.conversationId) ?? conv.unreadCount ?? 0,
+        }))
         moments.value = frame.moments ?? []
         latestSeq.value = frame.latestSeq
         if (!activeConversationId.value || !frame.conversations.some(c => c.conversationId === activeConversationId.value)) {
           activeConversationId.value = frame.conversations[0]?.conversationId || `private:${frame.user.userId}`
         }
-        for (const conv of frame.conversations) {
-          sendFrame({
-            type: 'sync-history',
-            conversationId: conv.conversationId,
-            limit: 100,
-          })
+        markVisibleRead()
+        syncOnReconnect()
+        break
+      }
+      case 'pong': {
+        if (frame.ts !== heartbeatTs) break
+        clearTimeout(heartbeat)
+        heartbeat = undefined
+        if (syncOnPong) {
+          syncOnPong = false
+          syncOnReconnect()
         }
+        break
+      }
+      case 'stickers-catalog': {
+        stickers.value = frame.stickers
+        stickersEnabled.value = frame.enabled
         break
       }
       case 'auth-error': {
@@ -387,7 +498,13 @@ export function useHdsiClient() {
         list.sort((a, b) => a.seq - b.seq)
         const last = list[list.length - 1]
         const conv = conversations.value.find(c => c.conversationId === frame.conversationId)
-        if (conv && last) conv.lastMessage = last
+        if (conv && last && last.seq >= (conv.lastMessage?.seq ?? -1)) conv.lastMessage = last
+        const cursor = historyCursors.get(frame.conversationId)
+        if (cursor !== undefined) {
+          const maxSeq = frame.messages.reduce((max, msg) => Math.max(max, msg.seq), cursor)
+          if (frame.hasMore && frame.messages.length >= 150 && maxSeq > cursor) requestIncrementalHistory(frame.conversationId, maxSeq)
+          else historyCursors.delete(frame.conversationId)
+        }
         break
       }
       case 'message-ack':
@@ -398,7 +515,11 @@ export function useHdsiClient() {
       case 'message-created': {
         const message = frame.message
         if (upsertMessage(message) && message.senderRole === 'character') {
-          backgroundRuntime.notifyIfBackground(message.senderName, message.content || '[发来一条新消息]')
+          const conv = conversations.value.find(item => item.conversationId === message.conversationId)
+          if (conv && (!isReading('chat') || message.conversationId !== activeConversationId.value)) {
+            conv.unreadCount = (conv.unreadCount ?? 0) + 1
+          }
+          backgroundRuntime.notifyIfBackground(message.senderName, message.content || '[发来一条新消息]', 'chat')
         }
         break
       }
@@ -421,13 +542,22 @@ export function useHdsiClient() {
       }
       case 'moment-created': {
         const post = frame.post
-        if (upsertMoment(post, true) && post.authorRole === 'character') {
-          backgroundRuntime.notifyIfBackground(post.authorName, post.content || '[发布了一条新动态]')
+        if (upsertMoment(post) && post.authorRole === 'character') {
+          notifyMoment(post.authorName, post.content || '[发布了一条新动态]')
         }
         break
       }
       case 'moment-updated': {
-        upsertMoment(frame.post, false)
+        const previous = moments.value.find(post => post.postId === frame.post.postId)
+        upsertMoment(frame.post)
+        if (!previous) break
+        const newLike = frame.post.likes.some(like => like.userId === character.value.selfId
+          && !previous.likes.some(oldLike => oldLike.userId === like.userId))
+        const newComment = frame.post.comments.find(comment => comment.authorRole === 'character'
+          && !previous.comments.some(oldComment => oldComment.commentId === comment.commentId))
+        if (newLike || newComment) {
+          notifyMoment(character.value.characterName, newComment ? `评论了动态：${newComment.content}` : '赞了你的动态')
+        }
         break
       }
       case 'moment-deleted': {
@@ -459,13 +589,14 @@ export function useHdsiClient() {
     }
   }
 
-  async function uploadFile(file: File): Promise<NativeAttachment> {
+  async function uploadFile(file: File, { durationMs }: { durationMs?: number } = {}): Promise<NativeAttachment> {
     const { full } = normalizedHttpBase.value
     const headers: Record<string, string> = {
       'Content-Type': file.type || 'application/octet-stream',
       'X-Mime-Type': file.type || 'application/octet-stream',
       'X-File-Name': encodeURIComponent(file.name || 'upload'),
     }
+    if (durationMs !== undefined) headers['X-Duration-Ms'] = String(durationMs)
     if (profile.token.trim()) {
       headers['X-Hdsi-Token'] = profile.token.trim()
     }
@@ -478,7 +609,8 @@ export function useHdsiClient() {
     if (!resp.ok || !data?.ok || !data?.attachment) {
       throw new Error(data?.error || `上传失败 (${resp.status})`)
     }
-    return data.attachment as NativeAttachment
+    const attachment = data.attachment as NativeAttachment
+    return durationMs === undefined ? attachment : { ...attachment, durationMs }
   }
 
   async function uploadEphemeralObservation(
@@ -535,7 +667,7 @@ export function useHdsiClient() {
     nativeFace?: NativeFaceSemantic
   }) {
     const convId = activeConversationId.value || `private:${profile.userId}`
-    sendFrame({
+    return status.value === 'connected' && sendFrame({
       type: 'send-message',
       clientMsgId: `cli-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       conversationId: convId,
@@ -543,6 +675,24 @@ export function useHdsiClient() {
       ...(input.quoteMessageId ? { quoteMessageId: input.quoteMessageId } : {}),
       ...(input.attachments?.length ? { attachments: input.attachments } : {}),
       ...(input.nativeFace ? { nativeFace: input.nativeFace } : {}),
+    })
+  }
+
+  function requestStickers() {
+    return status.value === 'connected' && sendFrame({ type: 'list-stickers' })
+  }
+
+  function sendSticker(item: NativeStickerItem) {
+    return stickersEnabled.value && sendMessage({
+      content: '',
+      attachments: [{ id: item.assetId, kind: 'sticker', url: item.url, mime: item.mime,
+        name: item.name, description: item.description, animated: item.animated }],
+    })
+  }
+
+  function saveAttachmentAsSticker(att: NativeAttachment) {
+    return stickersEnabled.value && status.value === 'connected' && sendFrame({
+      type: 'save-sticker', attachmentId: att.id, url: att.url, name: att.name,
     })
   }
 
@@ -573,7 +723,7 @@ export function useHdsiClient() {
   }
 
   function syncMoments() {
-    unreadMomentsCount.value = 0
+    markVisibleRead()
     sendFrame({ type: 'sync-moments', limit: 60 })
   }
 
@@ -600,6 +750,7 @@ export function useHdsiClient() {
 
   function selectConversation(conversationId: string) {
     activeConversationId.value = conversationId
+    markVisibleRead()
     if (!messagesMap[conversationId]?.length) {
       sendFrame({
         type: 'sync-history',
@@ -624,7 +775,14 @@ export function useHdsiClient() {
     activeMessages,
     activeTyping,
     moments,
+    unreadChatCount,
     unreadMomentsCount,
+    setVisibleView,
+    stickers,
+    stickersEnabled,
+    requestStickers,
+    sendSticker,
+    saveAttachmentAsSticker,
     wsUrl,
     consoleUrl,
     FACE_MAP: NATIVE_FACE_EMOJI_MAP,

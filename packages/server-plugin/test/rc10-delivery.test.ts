@@ -11,7 +11,7 @@ const methods = InterludeService.prototype as any
 test('cross-group partial delivery records only accepted segments and preserves event identity', async () => {
   const updates: any[] = [], entries: any[] = []
   const host = {
-    config: { onebot: { groupChats: [{ groupId: '12345', enabled: true }] } },
+    groupRule: (id: string) => id === '12345' ? { enabled: true } : undefined,
     dbGet: async (_table: string, query: any) => query.kind ? [] : [{ id: 7, storyId: 's', metadata: { commitId: 'c' } }],
     serial: async (_id: string, run: () => Promise<void>) => run(),
     sendGroupMessage: async () => ({ complete: false, deliveredSegments: ['first'], segmentOutcomes: [
@@ -140,20 +140,20 @@ test('default private endpoint route observes the live session before gating and
   assert.equal(delivered[0].endpointId, 'ep-private')
 })
 
-test('delayed OneBot private delivery prefixes bare user ids instead of sending to a group', async () => {
+test('delayed native private delivery prefixes bare user ids instead of sending to a group', async () => {
   const sent: unknown[][] = []
   const bot = {
-    platform: 'onebot', selfId: '102',
+    platform: 'hdsi', selfId: 'bot-1001',
     sendMessage: async (...args: unknown[]) => { sent.push(args); return ['msg-2'] },
   }
   const host: any = {
     endpointRegistryReady: false,
     ensureEndpointRegistry: async () => {},
     endpointForDelivery: () => ({}),
-    endpointAddressSync: () => ({ platform: 'onebot', selfId: '102' }),
+    endpointAddressSync: () => ({ platform: 'hdsi', selfId: 'bot-1001' }),
     getParticipant: async () => ({
-      id: 'p-private', platform: 'onebot', selfId: '102',
-      userId: '303', channelId: '303',
+      id: 'p-private', platform: 'hdsi', selfId: 'bot-1001',
+      userId: 'user-1001', channelId: 'user-1001',
     }),
     canHandleParticipant: () => true,
     resolveLiteralQuoteMessageId: async () => undefined,
@@ -171,7 +171,7 @@ test('delayed OneBot private delivery prefixes bare user ids instead of sending 
   )
 
   assert.equal(delivered.length, 1)
-  assert.deepEqual(sent, [['private:303', '第二条消息']])
+  assert.deepEqual(sent, [['private:user-1001', '第二条消息']])
 })
 
 test('default group endpoint route observes the live group session before gating', async () => {
@@ -236,10 +236,4 @@ test('split-message delivery restores the explicit endpoint onto the outgoing dr
   assert.equal(captured.length, 1)
   assert.equal(captured[0].endpointId, 'ep-explicit')
   assert.equal(captured[0].scriptEvent.endpointId, 'ep-explicit')
-})
-test('desktop bridge exposes endpoint-health with a typed result even on validation failure', () => {
-  const source = readFileSync(new URL('../src/desktop-bridge.ts', import.meta.url), 'utf8')
-  assert.match(source, /'endpoint-health'/)
-  assert.match(source, /sendToDesktop\('endpoint-health-result'/)
-  assert.match(source, /command\.command === 'endpoint-health' \? 'endpoint-health-result'/)
 })

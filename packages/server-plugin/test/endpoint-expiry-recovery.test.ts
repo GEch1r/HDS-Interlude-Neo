@@ -11,8 +11,8 @@ const methods = InterludeService.prototype as unknown as Record<string, Function
 const staleState = (id = 'ep', now = Date.now()) =>
   stateAfterInbound(freshEndpointState(id, now - ENDPOINT_DELIVERABLE_TTL_MS - 60_000), now - ENDPOINT_DELIVERABLE_TTL_MS - 60_000)
 const endpoint = (overrides: Partial<EndpointRow> = {}): EndpointRow => ({
-  id: 'ep', ownerKind: 'participant-user', ownerId: 'p1', channelKind: 'qq',
-  platform: 'onebot', accountKey: 'onebot:100', selfId: '100', userId: '200',
+  id: 'ep', ownerKind: 'participant-user', ownerId: 'p1', channelKind: 'hdsi',
+  platform: 'hdsi', accountKey: 'hdsi:100', selfId: '100', userId: '200',
   enabled: true, createdAt: new Date(), updatedAt: new Date(), ...overrides,
 })
 
@@ -48,29 +48,27 @@ function fixture(row = endpoint(), state = staleState(row.id)) {
   return { host, row, participant, state, calls, failures, writes, send }
 }
 
-for (const platform of ['onebot', 'onebot:v2', 'napcat', 'napcat:v2', 'qq:onebot', 'qq:onebot:v2']) {
-  test('stale online QQ endpoint may probe: ' + platform, () => {
-    const now = Date.now()
-    const state = staleState('ep', now)
-    const before = structuredClone(state)
-    assert.equal(isEndpointDeliverable(state, now, endpoint({ platform })), true)
-    assert.deepEqual(state, before)
-  })
-}
+test('stale online HDSI endpoint may probe without updating its state', () => {
+  const now = Date.now()
+  const state = staleState('ep', now)
+  const before = structuredClone(state)
+  assert.equal(isEndpointDeliverable(state, now, endpoint()), true)
+  assert.deepEqual(state, before)
+})
 
-test('TTL policy remains conservative without a known QQ/OneBot descriptor', () => {
+test('TTL policy remains conservative without a known HDSI descriptor', () => {
   const now = Date.now()
   const state = staleState('ep', now)
   assert.equal(isEndpointDeliverable(state, now), false)
   assert.equal(isEndpointDeliverable(state, now, endpoint({ channelKind: 'wechat', platform: 'wechat' })), false)
-  assert.equal(isEndpointDeliverable(state, now, endpoint({ channelKind: 'wechat', platform: 'onebot' })), false)
-  assert.equal(isEndpointDeliverable(state, now, endpoint({ platform: 'unknown' })), false)
+  assert.equal(isEndpointDeliverable(state, now, endpoint({ channelKind: 'wechat', platform: 'hdsi' })), false)
+  assert.equal(isEndpointDeliverable(state, now, endpoint({ platform: 'unknown', channelKind: 'wechat' })), false)
   const fresh = stateAfterInbound(state, now)
   assert.equal(isEndpointDeliverable(fresh, now, endpoint()), true)
   assert.equal(isEndpointDeliverable(fresh, now, endpoint({ platform: 'wechat', channelKind: 'wechat' })), true)
 })
 
-test('stale QQ background private delivery reaches transport and refreshes only after receipt', async () => {
+test('stale HDSI background private delivery reaches transport and refreshes only after receipt', async () => {
   const f = fixture()
   assert.equal((await f.send()).length, 1)
   assert.deepEqual(f.calls, [['private:200', '消息原文']])
@@ -102,7 +100,7 @@ test('failed probe starts existing five-minute cooldown, blocks repeats, and per
 })
 
 for (const reason of ['endpoint-offline', 'endpoint-disabled', 'endpoint-cooldown', 'endpoint-not-deliverable', 'participant-not-allowed', 'endpoint-not-found']) {
-  test('stale QQ probe does not bypass ' + reason, async () => {
+  test('stale HDSI probe does not bypass ' + reason, async () => {
     const f = fixture()
     if (reason === 'endpoint-offline') f.host.endpointStates.set('ep', stateAfterConnection(f.state, false))
     if (reason === 'endpoint-disabled') f.row.enabled = false
@@ -117,7 +115,7 @@ for (const reason of ['endpoint-offline', 'endpoint-disabled', 'endpoint-cooldow
   })
 }
 
-test('restored stale snapshot needs live connection evidence before QQ probe', () => {
+test('restored stale snapshot needs live connection evidence before HDSI probe', () => {
   const f = fixture()
   const restored = restoreEndpointState('ep', f.state)
   f.host.endpointStates.set('ep', restored)
@@ -128,7 +126,7 @@ test('restored stale snapshot needs live connection evidence before QQ probe', (
 })
 
 for (const kind of ['expired-token', 'forbidden-token']) {
-  test('stale QQ proactive probe still respects ' + kind, async () => {
+  test('stale HDSI proactive probe still respects ' + kind, async () => {
     const f = fixture()
     f.state.initiate = kind === 'expired-token'
       ? { allowed: true, observedAt: Date.now(), expiresAt: Date.now() - 1 }
@@ -171,26 +169,14 @@ test('desktop health agrees with delivery/proactive gates without refreshing obs
 test('default live-session reply still uses session send and refreshes stale endpoint after success', async () => {
   const f = fixture()
   const sessionCalls: unknown[] = []
-  const session = { platform: 'onebot', selfId: '100', send: async (content: unknown) => { sessionCalls.push(content); return ['receipt'] } }
+  const session = { platform: 'hdsi', selfId: '100', send: async (content: unknown) => { sessionCalls.push(content); return ['receipt'] } }
   assert.equal((await f.host.sendOutgoingMessages({ id: 's1' }, [{ participantId: 'p1', content: '实时回复', userInitiated: true }], f.participant, session)).length, 1)
   assert.deepEqual(sessionCalls, ['实时回复'])
   assert.deepEqual(f.calls, [])
   assert.equal(f.writes[0].deliverable.allowed, true)
 })
 
-test('desktop transport uses stale QQ probe and existing success refresh', async () => {
-  const f = fixture()
-  const desktopCalls: any[] = []
-  f.host.desktopDeliveryHandler = async (request: unknown) => { desktopCalls.push(request); return { ok: true } }
-  assert.equal((await f.send()).length, 1)
-  assert.equal(desktopCalls[0].endpointId, 'ep')
-  assert.equal(desktopCalls[0].channelId, 'private:200')
-  assert.deepEqual(f.calls, [])
-  assert.equal(f.writes[0].deliverable.note, undefined)
-  assert.ok(f.writes[0].deliverable.checkedAt > f.state.deliverable.checkedAt)
-})
-
-test('stale QQ group endpoint uses the same gate and outbound refresh', async () => {
+test('stale HDSI group endpoint uses the same gate and outbound refresh', async () => {
   const f = fixture(endpoint({ ownerKind: 'group', ownerId: '300', channelId: '300', groupId: '300' }))
   f.host.splitOutgoingMessage = () => ['消息原文']
   const result = await f.host.sendGroupMessage({ id: 's1' }, '300', '消息原文', undefined, undefined, 'ep')
@@ -202,7 +188,7 @@ test('stale QQ group endpoint uses the same gate and outbound refresh', async ()
 
 test('successful probe never refreshes a sibling account endpoint', async () => {
   const f = fixture()
-  const sibling = endpoint({ id: 'ep-other', selfId: '999', accountKey: 'onebot:999' })
+  const sibling = endpoint({ id: 'ep-other', selfId: '999', accountKey: 'hdsi:999' })
   const siblingState = staleState(sibling.id)
   f.host.endpointRows.push(sibling)
   f.host.endpointStates.set(sibling.id, siblingState)

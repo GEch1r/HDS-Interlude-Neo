@@ -10,8 +10,8 @@
  */
 import { Bot, Context, h, MessageEncoder, Session, Universal } from 'koishi'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { extname, resolve } from 'node:path'
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
+import { basename, extname, isAbsolute, relative, resolve, sep } from 'node:path'
 import type { IncomingMessage } from 'node:http'
 import {
   HDSI_NATIVE_PLATFORM,
@@ -32,12 +32,17 @@ import {
   type NativeQuoteInfo,
   type NativeReactionName,
   type NativeServerFrame,
+  type NativeStickerItem,
   type NativeUserIdentity,
   type ObservationFrameRef,
 } from '@hdsi/protocol'
 import type { InterludeService } from '../service'
 import { normalizeAccountId } from '../platform/identity'
 import { momentRowToProtocol, visibilityLabel, type MomentPostRow } from '../moments'
+import { guessImageMime } from '../session-platform'
+import { runStorySerialized } from '../narrative-normalizers'
+import { stableStickerAssetId } from '../chat-artifacts'
+import { fetchStickerSource } from './sticker-source'
 
 export interface NativeUserRule {
   userId: string
@@ -67,6 +72,7 @@ interface StoredMediaMeta {
   name: string
   size: number
   kind: 'image' | 'audio' | 'file'
+  durationMs?: number
 }
 
 interface UserProfileMeta {
@@ -115,12 +121,13 @@ const MAX_EPHEMERAL_STORE_BYTES = 48 * 1024 * 1024
 const MAX_EPHEMERAL_ENTRIES = 64
 const DEFAULT_EPHEMERAL_TTL_MS = 60_000
 
-function normalizeGatewayPath(raw: string | undefined): string {
+export function normalizeGatewayPath(raw: string | undefined): string {
   const cleaned = String(raw || '/hdsi-gateway').trim().replace(/\/+$/, '')
   return cleaned.startsWith('/') ? cleaned : `/${cleaned}`
 }
 
 function inferExtension(mime: string, name?: string): string {
+  if (mime === 'audio/webm') return '.webm'
   const fromName = extname(String(name || '')).toLowerCase()
   if (/^\.[a-z0-9]{1,8}$/.test(fromName)) return fromName
   const m = mime.toLowerCase()
@@ -134,6 +141,16 @@ function inferExtension(mime: string, name?: string): string {
   if (m === 'audio/mp4' || m === 'audio/m4a') return '.m4a'
   return '.bin'
 }
+
+function isDescendant(root: string, path: string) {
+  const child = relative(root, path)
+  return !!child && !isAbsolute(child) && child !== '..' && !child.startsWith(`..${sep}`)
+}
+
+const stickerExtensions: Record<string, string> = {
+  'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif',
+}
+const stickerRoute = '/hds-interlude/sticker'
 
 class HdsiNativeMessenger extends MessageEncoder<any, any> {
   private buffer: h[] = []
@@ -213,6 +230,7 @@ export class HdsiNativeGateway {
   private readonly messagesByConv = new Map<string, NativeChatMessage[]>()
   private readonly messagesById = new Map<string, NativeChatMessage>()
   private readonly mediaStore = new Map<string, StoredMediaMeta>()
+  private stickerSaveQueue: Promise<void> = Promise.resolve()
   private readonly ephemeralStore = new Map<string, EphemeralMediaEntry>()
   private readonly pendingObservations = new Map<string, PendingObservationRequest>()
   private observationStateOrder = 0
@@ -466,6 +484,7 @@ export class HdsiNativeGateway {
   }
 
   async resolveMediaBytes(mediaId: string): Promise<{ bytes: Buffer; mime: string; name: string } | undefined> {
+    if (mediaId.startsWith('sticker:')) return this.resolveStickerBytes(mediaId.slice('sticker:'.length))
     const cleanId = String(mediaId || '').replace(/[^a-zA-Z0-9._-]/g, '')
     if (!cleanId || cleanId.startsWith('_')) return undefined
     const meta = this.mediaStore.get(cleanId)
@@ -492,11 +511,108 @@ export class HdsiNativeGateway {
         : ext === '.mp3' ? 'audio/mpeg'
         : ext === '.wav' ? 'audio/wav'
         : ext === '.ogg' ? 'audio/ogg'
+        : ext === '.m4a' ? 'audio/mp4'
+        : ext === '.webm' ? 'audio/webm'
         : 'application/octet-stream'
       return { bytes, mime, name: hit }
     } catch {
       return undefined
     }
+  }
+
+  private stickerCatalogFrame(): Extract<NativeServerFrame, { type: 'stickers-catalog' }> {
+    const enabled = Boolean(this.service.stickerConfig?.enabled)
+    const prefix = this.service.stickerRouteRegistered ? stickerRoute : `${this.basePath}/sticker`
+    const stickers: NativeStickerItem[] = enabled ? Array.from(this.service.stickerById.values(), asset => ({
+      assetId: asset.assetId,
+      url: `${prefix}/${encodeURIComponent(asset.assetId)}`,
+      mime: asset.mimeType,
+      name: asset.aliases?.[0] || basename(asset.filePath, extname(asset.filePath)),
+      group: asset.group,
+      ...(asset.description ? { description: asset.description } : {}),
+      animated: asset.animated,
+    })) : []
+    return { type: 'stickers-catalog', stickers, enabled }
+  }
+
+  private async resolveStickerBytes(id: string) {
+    const asset = this.service.stickerById?.get(id)
+    if (!this.service.stickerConfig?.enabled || asset?.status !== 'active') return
+    try {
+      const root = await realpath(resolve(this.ctx.baseDir, this.service.stickerConfig.directory))
+      const path = await realpath(resolve(root, asset.filePath))
+      if (!isDescendant(root, path)) return
+      return { bytes: await readFile(path), mime: asset.mimeType, name: basename(asset.filePath) }
+    } catch {
+      return undefined
+    }
+  }
+
+  private localAttachmentRef(url: string) {
+    let path: string
+    try {
+      path = new URL(url, 'http://hdsi.local').pathname
+    } catch {
+      return
+    }
+    for (const [prefix, kind] of [
+      [`${this.basePath}/media/`, 'media'],
+      [`${this.basePath}/sticker/`, 'sticker'],
+      [`${stickerRoute}/`, 'sticker'],
+    ]) {
+      if (!path.startsWith(prefix)) continue
+      try {
+        const id = decodeURIComponent(path.slice(prefix.length))
+        if (kind === 'sticker' ? this.service.stickerById?.has(id) : /^[a-z0-9._-]+$/i.test(id)) return { kind, id }
+      } catch {
+        return
+      }
+    }
+  }
+
+  private async saveSticker(frame: Extract<NativeClientFrame, { type: 'save-sticker' }>) {
+    const config = this.service.stickerConfig
+    if (!config?.enabled) throw new Error('表情包库未启用')
+    const maxBytes = config.maxFileSizeMB * 1024 * 1024
+    const local = typeof frame.url === 'string' ? this.localAttachmentRef(frame.url) : undefined
+    const attachmentId = typeof frame.attachmentId === 'string' ? frame.attachmentId : ''
+    const stored = /^[a-z0-9._-]+$/i.test(attachmentId) ? await this.resolveMediaBytes(attachmentId) : undefined
+    const media = stored ?? (local?.kind === 'media' ? await this.resolveMediaBytes(local.id)
+      : local?.kind === 'sticker' ? await this.resolveStickerBytes(local.id) : undefined)
+    const inline = typeof frame.url === 'string' && frame.url.length <= Math.ceil(maxBytes / 3) * 4 + 40
+      ? /^data:image\/(?:png|jpeg|gif|webp);base64,([a-z0-9+/=]+)$/i.exec(frame.url) : null
+    const bytes = media?.bytes ?? (inline ? Buffer.from(inline[1], 'base64')
+      : !local && typeof frame.url === 'string' ? await fetchStickerSource(frame.url, maxBytes) : undefined)
+    if (!bytes?.length || bytes.length > maxBytes) throw new Error('找不到可保存的图片，或图片超出大小限制')
+    const mime = guessImageMime(bytes)
+    const ext = stickerExtensions[mime]
+    if (!ext) throw new Error('只支持 PNG、JPEG、WebP 和 GIF 图片')
+
+    const sha1 = createHash('sha1').update(bytes).digest('hex')
+    const hash = createHash('sha256').update(bytes).digest('hex')
+    if (![...this.service.stickerById.values()].some(asset => asset.hash === hash)) {
+      const root = resolve(this.ctx.baseDir, config.directory)
+      const directory = resolve(root, 'client-saved')
+      await mkdir(directory, { recursive: true })
+      const [realRoot, realDirectory] = await Promise.all([realpath(root), realpath(directory)])
+      if (!isDescendant(realRoot, realDirectory)) throw new Error('表情包目录无效')
+      const filename = `${sha1}${ext}`
+      const path = resolve(realDirectory, filename)
+      await writeFile(path, bytes, { flag: 'wx' }).catch(async (error: NodeJS.ErrnoException) => {
+        if (error.code !== 'EEXIST' || !isDescendant(realRoot, await realpath(path)) || !(await readFile(path)).equals(bytes)) throw error
+      })
+      const filePath = `client-saved/${filename}`
+      const name = typeof frame.name === 'string' ? frame.name.trim().slice(0, 128) : ''
+      const now = new Date()
+      await this.ctx.database.upsert('interlude_sticker', [{
+        assetId: stableStickerAssetId(filePath, hash),
+        filePath, group: 'client-saved', mimeType: mime, animated: mime === 'image/gif',
+        size: bytes.length, hash, description: '', aliases: name ? [name] : [],
+        status: 'active', createdAt: now, updatedAt: now,
+      }], ['assetId'])
+    }
+    await this.service.refreshStickerCatalog()
+    this.broadcastAll(this.stickerCatalogFrame())
   }
 
   setConversationTyping(conversationId: string, typing: boolean) {
@@ -623,11 +739,12 @@ export class HdsiNativeGateway {
   private normalizeClientMediaUrl(src: string): string {
     if (src.startsWith('hdsi-media:')) {
       const id = src.slice('hdsi-media:'.length)
+      if (id.startsWith('sticker:')) return `${this.basePath}/sticker/${encodeURIComponent(id.slice('sticker:'.length))}`
       return `${this.basePath}/media/${encodeURIComponent(id)}`
     }
     try {
       const parsed = new URL(src)
-      if (parsed.pathname.startsWith('/hds-interlude/sticker/') || parsed.pathname.startsWith(`${this.basePath}/media/`)) {
+      if (this.localAttachmentRef(src)) {
         return parsed.pathname
       }
     } catch {}
@@ -760,13 +877,13 @@ export class HdsiNativeGateway {
   async publishCharacterMoment(
     storyId: string,
     input: { content: string; images?: NativeAttachment[]; visibility?: NativeMomentVisibility },
+    now = new Date(),
   ): Promise<NativeMomentPost | undefined> {
     const text = String(input.content ?? '').trim()
     if (!text) return undefined
     const db = (this.ctx as any).database
     if (!db?.create) return undefined
 
-    const now = new Date()
     const charPresence = await this.buildCharacterPresence()
     const postId = `mom-${now.getTime()}-${randomUUID().slice(0, 6)}`
     const visibility: NativeMomentVisibility = input.visibility || 'friends'
@@ -789,7 +906,7 @@ export class HdsiNativeGateway {
     await db.create('interlude_moment_post', row)
 
     // Record in HDSI script ledger so she remembers publishing it
-    await (this.service as any).serial?.(storyId, async () => {
+    await runStorySerialized(this.service, storyId, async () => {
       await (this.service as any).appendEntry?.(storyId, {
         kind: 'character-platform-action',
         actor: 'character',
@@ -814,38 +931,39 @@ export class HdsiNativeGateway {
     action: 'like' | 'comment',
     postId: string,
     commentText?: string,
+    now = new Date(),
   ): Promise<boolean> {
     const db = (this.ctx as any).database
     if (!db?.get || !db?.set) return false
-    const [row] = (await db.get('interlude_moment_post', { postId }).catch((): any[] => [])) as MomentPostRow[]
+    const [row] = (await db.get('interlude_moment_post', { postId, storyId })) as MomentPostRow[]
     if (!row) return false
 
-    const now = new Date()
     const charPresence = await this.buildCharacterPresence()
 
     if (action === 'like') {
       const likes = Array.isArray(row.likes) ? [...row.likes] : []
-      if (!likes.some(l => l.userId === this.selfId)) {
-        likes.push({
-          userId: this.selfId,
-          userName: charPresence.characterName,
-          ...(charPresence.avatarUrl ? { avatarUrl: charPresence.avatarUrl } : {}),
-          createdAt: now.toISOString(),
-        })
-        await db.set('interlude_moment_post', { postId }, { likes, updatedAt: now })
-        row.likes = likes
-        await (this.service as any).serial?.(storyId, async () => {
-          await (this.service as any).appendEntry?.(storyId, {
-            kind: 'character-platform-action',
-            actor: 'character',
-            content: `[空间动态] 她给 ${row.authorName} 的说说（postId=${postId}）点了赞。`,
-            occurredAt: now.toISOString(),
-            metadata: { platform: HDSI_NATIVE_PLATFORM, action: 'moment-like', postId },
-          }, now)
-        })
-      }
+      if (likes.some(l => l.userId === this.selfId)) return false
+      likes.push({
+        userId: this.selfId,
+        userName: charPresence.characterName,
+        ...(charPresence.avatarUrl ? { avatarUrl: charPresence.avatarUrl } : {}),
+        createdAt: now.toISOString(),
+      })
+      await db.set('interlude_moment_post', { postId }, { likes, updatedAt: now })
+      row.likes = likes
+      await runStorySerialized(this.service, storyId, async () => {
+        await (this.service as any).appendEntry?.(storyId, {
+          kind: 'character-platform-action',
+          actor: 'character',
+          content: `[空间动态] 她给 ${row.authorName} 的说说（postId=${postId}）点了赞。`,
+          occurredAt: now.toISOString(),
+          metadata: { platform: HDSI_NATIVE_PLATFORM, action: 'moment-like', postId },
+        }, now)
+      })
     } else if (action === 'comment' && commentText?.trim()) {
       const comments = Array.isArray(row.comments) ? [...row.comments] : []
+      const latest = comments.at(-1)
+      if (latest?.authorRole === 'character' && latest.authorId === this.selfId) return false
       const newComment: NativeMomentComment = {
         commentId: `cmt-${now.getTime()}-${randomUUID().slice(0, 5)}`,
         authorRole: 'character',
@@ -858,7 +976,7 @@ export class HdsiNativeGateway {
       comments.push(newComment)
       await db.set('interlude_moment_post', { postId }, { comments, updatedAt: now })
       row.comments = comments
-      await (this.service as any).serial?.(storyId, async () => {
+      await runStorySerialized(this.service, storyId, async () => {
         await (this.service as any).appendEntry?.(storyId, {
           kind: 'character-platform-action',
           actor: 'character',
@@ -867,13 +985,14 @@ export class HdsiNativeGateway {
           metadata: { platform: HDSI_NATIVE_PLATFORM, action: 'moment-comment', postId },
         }, now)
       })
-    }
+    } else return false
 
     const updated = momentRowToProtocol(row, {
       characterName: charPresence.characterName,
       characterAvatar: charPresence.avatarUrl,
     })
-    this.broadcastAll({ type: 'moment-updated', post: updated })
+    if (updated.visibility !== 'private') this.broadcastAll({ type: 'moment-updated', post: updated })
+    else if (updated.authorRole === 'user') this.broadcastToConversation(`private:${updated.authorId}`, { type: 'moment-updated', post: updated })
     return true
   }
 
@@ -884,7 +1003,7 @@ export class HdsiNativeGateway {
     const setCors = (koaCtx: any) => {
       koaCtx.set('Access-Control-Allow-Origin', '*')
       koaCtx.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-      koaCtx.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Hdsi-Token, X-File-Name, X-Mime-Type, X-User-Id, X-Ttl-Ms, X-Masked')
+      koaCtx.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Hdsi-Token, X-File-Name, X-Mime-Type, X-User-Id, X-Ttl-Ms, X-Masked, X-Duration-Ms')
     }
 
     server.options?.(`${this.basePath}/(.*)`, async (koaCtx: any) => {
@@ -904,6 +1023,30 @@ export class HdsiNativeGateway {
         wsPath: `${this.basePath}/ws`,
         character,
       })
+    })
+
+    server.get(`${this.basePath}/stickers`, async (koaCtx: any) => {
+      setCors(koaCtx)
+      const token = String(koaCtx.get('x-hdsi-token') || koaCtx.query?.token || '').trim()
+      if (!this.verifyTokenOnly(token)) {
+        koaCtx.status = 401
+        koaCtx.body = { ok: false, error: 'unauthorized' }
+        return
+      }
+      koaCtx.set('Cache-Control', 'no-store')
+      koaCtx.body = this.stickerCatalogFrame()
+    })
+
+    server.get(`${this.basePath}/sticker/:assetId`, async (koaCtx: any) => {
+      setCors(koaCtx)
+      const asset = await this.resolveStickerBytes(String(koaCtx.params?.assetId || ''))
+      if (!asset) {
+        koaCtx.status = 404
+        return
+      }
+      koaCtx.set('X-Content-Type-Options', 'nosniff')
+      koaCtx.type = asset.mime
+      koaCtx.body = asset.bytes
     })
 
     const uploadHandler = async (koaCtx: any) => {
@@ -949,6 +1092,9 @@ export class HdsiNativeGateway {
           : rawMime.startsWith('audio/')
             ? 'audio'
             : 'file'
+        const requestedDuration = Number(koaCtx.get('x-duration-ms'))
+        const durationMs = kind === 'audio' && Number.isFinite(requestedDuration)
+          ? Math.min(600_000, Math.max(0, Math.round(requestedDuration))) : 0
         const meta: StoredMediaMeta = {
           id,
           filePath,
@@ -956,6 +1102,7 @@ export class HdsiNativeGateway {
           name: rawName,
           size: bytes.length,
           kind,
+          ...(durationMs ? { durationMs } : {}),
         }
         this.mediaStore.set(id, meta)
         const attachment: NativeAttachment = {
@@ -965,6 +1112,7 @@ export class HdsiNativeGateway {
           mime: rawMime,
           name: rawName,
           size: bytes.length,
+          ...(meta.durationMs ? { durationMs: meta.durationMs } : {}),
         }
         koaCtx.type = 'application/json'
         koaCtx.body = JSON.stringify({ ok: true, attachment, internalRef: `hdsi-media:${id}` })
@@ -1291,6 +1439,16 @@ export class HdsiNativeGateway {
 
         if (frame.type === 'send-message') {
           await this.handleClientInboundMessage(authedClient, frame, send)
+        } else if (frame.type === 'list-stickers') {
+          send(this.stickerCatalogFrame())
+        } else if (frame.type === 'save-sticker') {
+          const saving = this.stickerSaveQueue.then(() => this.saveSticker(frame))
+          this.stickerSaveQueue = saving.catch(() => {})
+          try {
+            await saving
+          } catch {
+            send({ type: 'error', code: 'save-sticker-failed', message: '保存表情包失败，请确认图片格式、大小和表情包库设置' })
+          }
         }
       })
 
@@ -1502,7 +1660,7 @@ export class HdsiNativeGateway {
     const globalToken = String(this.config.authToken || '').trim()
     if (!globalToken) return true
     if (token === globalToken) return true
-    return (this.config.users ?? []).some(u => u.enabled !== false && u.token && u.token === token)
+    return (this.config.users ?? []).some(u => u.enabled !== false && u.token?.trim() === token)
   }
 
   private authenticateUser(
@@ -1611,10 +1769,11 @@ export class HdsiNativeGateway {
       koishiContentParts.push(h.escape(displayContent))
     }
     for (const att of attachments) {
-      const mediaIdMatch = /\/media\/([^/?#]+)/.exec(att.url)
-      const internalSrc = mediaIdMatch ? `hdsi-media:${decodeURIComponent(mediaIdMatch[1])}` : att.url
+      const local = this.localAttachmentRef(att.url)
+      const internalSrc = local?.kind === 'media' ? `hdsi-media:${local.id}`
+        : local?.kind === 'sticker' ? `hdsi-media:sticker:${local.id}` : att.url
       if (att.kind === 'image' || att.kind === 'sticker') {
-        koishiContentParts.push(`<img src="${h.escape(internalSrc)}"/>`)
+        koishiContentParts.push(`<img src="${h.escape(internalSrc)}"${att.kind === 'sticker' ? ' subType="1"' : ''}/>`)
       } else if (att.kind === 'audio') {
         koishiContentParts.push(`<audio src="${h.escape(internalSrc)}"/>`)
       } else {

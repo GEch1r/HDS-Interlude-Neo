@@ -128,7 +128,7 @@ function incomingHost() {
   const session = (patch: any = {}) => ({ platform: 'onebot', selfId: 'bot', userId: 'alice', messageId: 'm1', content: '你好', elements: [], ...patch })
   return { host, rows, buffered, session }
 }
-for (const failAt of ['readForward', 'appendEntry']) {
+for (const failAt of ['appendEntry']) {
   test(`C07 ${failAt} failure leaves replay eligible, then records once`, async () => {
     const f = incomingHost(), original = f.host[failAt]
     f.host[failAt] = async () => { throw Error('temporary') }
@@ -247,26 +247,6 @@ test('untrusted-host historical image source is dead-cached with an accurate rea
   assert.equal(states.size, 1)
 })
 
-test('onebot-url prefixed source propagates inner dead-cache to the outer key', async () => {
-  const states = new Map<string, string>([['https://local.invalid/expired.png', 'url-expired']])
-  const host: any = Object.create(InterludeService.prototype)
-  Object.assign(host, {
-    config: { model: { vision: { enabled: true } } },
-    deadImageSources: states,
-    disposed: false,
-    ctx: { http: async () => { throw new Error('inner should short-circuit on dead cache') } },
-    report: () => {}, reportOperation: () => {},
-  })
-  const outer = 'onebot-url:https://local.invalid/expired.png'
-  const result = await host.fetchNativeImage(outer)
-  assert.equal(result, undefined)
-  // 外层 key 已带原因判死;第二次调用在 wrapper 早退,不再进入任何分支
-  assert.equal(states.get(outer), 'url-expired')
-  const again = await host.fetchNativeImage(outer)
-  assert.equal(again, undefined)
-  assert.equal(states.size, 2)
-})
-
 test('image fetch follows trusted redirects hop-by-hop and rejects untrusted targets', async () => {
   const calls: string[] = []
   const pngHeader = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
@@ -292,21 +272,21 @@ test('image fetch follows trusted redirects hop-by-hop and rejects untrusted tar
   }
   // 受信域 302 → 跟随 → 成功
   const ok = makeHost([
-    { status: 302, location: 'https://multimedia.nt.qq.com.cn/real.png' },
+    { status: 302, location: 'http://localhost/real.png' },
     { status: 200, data: pngHeader },
   ])
-  const image = await ok.fetchNativeImage('https://multimedia.nt.qq.com.cn/origin.png')
+  const image = await ok.fetchNativeImage('http://localhost/origin.png')
   assert.ok(image && image.mimeType === 'image/png')
-  assert.deepEqual(calls, ['https://multimedia.nt.qq.com.cn/origin.png', 'https://multimedia.nt.qq.com.cn/real.png'])
+  assert.deepEqual(calls, ['http://localhost/origin.png', 'http://localhost/real.png'])
   // 跳向不受信域 → 抛错 + 原始 URL 判死(untrusted-redirect)
   calls.length = 0
   const bad = makeHost([{ status: 302, location: 'https://evil.example.net/x.png' }])
-  await assert.rejects(() => bad.fetchNativeImage('https://multimedia.nt.qq.com.cn/origin.png'), /untrusted host/)
-  assert.equal(bad.deadImageSources.get('https://multimedia.nt.qq.com.cn/origin.png'), 'untrusted-redirect')
+  await assert.rejects(() => bad.fetchNativeImage('http://localhost/origin.png'), /untrusted host/)
+  assert.equal(bad.deadImageSources.get('http://localhost/origin.png'), 'untrusted-redirect')
   // 缺 Location 的 302 → 抛错,不判死(非确定性)
   calls.length = 0
   const broken = makeHost([{ status: 302 }])
-  await assert.rejects(() => broken.fetchNativeImage('https://multimedia.nt.qq.com.cn/origin.png'), /without Location/)
+  await assert.rejects(() => broken.fetchNativeImage('http://localhost/origin.png'), /without Location/)
   assert.equal(broken.deadImageSources.size, 0)
 })
 

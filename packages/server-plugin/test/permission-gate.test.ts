@@ -1,42 +1,31 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { manageSessionDenialReason } from '../src/service'
-import type { OneBotAccountRule } from '../src/service'
-
-const rule = (qq: string, enabled = true): OneBotAccountRule => ({ qq, label: qq, enabled })
+const rule = (userId: string) => ({ userId })
 
 test('权限门：白名单关闭且 managers 为空时全部放行', () => {
   assert.equal(manageSessionDenialReason({
-    platform: 'onebot', selfId: '10001', userId: '20002',
-    onebot: { enabled: false }, managers: [],
+    platform: 'hdsi', selfId: '10001', userId: '20002',
+    nativeGateway: { enabled: false }, managers: [],
   }), undefined)
   assert.equal(manageSessionDenialReason({
-    platform: 'onebot', selfId: '10001', userId: '20002',
+    platform: 'hdsi', selfId: '10001', userId: '20002',
   }), undefined)
 })
 
-test('权限门：OneBot 层拒绝必须指明是机器人账号还是用户账号', () => {
-  const denialBot = manageSessionDenialReason({
-    platform: 'onebot', selfId: '10001', userId: '20002',
-    onebot: { enabled: true, botAccounts: [rule('99999')], userAccounts: [rule('20002')] },
+test('native gateway denial names the rejected user', () => {
+  const denial = manageSessionDenialReason({
+    platform: 'hdsi', selfId: 'bot-1', userId: 'user-2',
+    nativeGateway: { enabled: true, users: [rule('user-1')] },
   })
-  assert.equal(denialBot?.layer, 'onebot')
-  assert.match(denialBot!.detail, /botAccounts/)
-  assert.match(denialBot!.detail, /10001/)
-
-  const denialUser = manageSessionDenialReason({
-    platform: 'onebot', selfId: '10001', userId: '20002',
-    onebot: { enabled: true, botAccounts: [rule('10001')], userAccounts: [] },
-  })
-  assert.equal(denialUser?.layer, 'onebot')
-  assert.match(denialUser!.detail, /userAccounts/)
-  assert.match(denialUser!.detail, /空白名单即全部拒绝/)
+  assert.equal(denial?.layer, 'gateway')
+  assert.match(denial!.detail, /user-2/)
 })
 
 test('权限门：managers 不匹配时给出当前账号与已配置列表', () => {
   const denial = manageSessionDenialReason({
-    platform: 'onebot', selfId: '10001', userId: '20002',
-    onebot: { enabled: true, botAccounts: [rule('10001')], userAccounts: [rule('20002')] },
+    platform: 'hdsi', selfId: '10001', userId: '20002',
+    nativeGateway: { enabled: true, users: [rule('20002')] },
     managers: ['30003'],
   })
   assert.equal(denial?.layer, 'managers')
@@ -45,48 +34,43 @@ test('权限门：managers 不匹配时给出当前账号与已配置列表', ()
   assert.match(denial!.detail, /managerAccounts/)
 })
 
-test('权限门：managers 匹配支持 qq: 前缀等传输限定形式', () => {
+test('权限门：managers 匹配支持 hdsi: 前缀等传输限定形式', () => {
   assert.equal(manageSessionDenialReason({
-    platform: 'onebot', selfId: '10001', userId: '20002',
-    onebot: { enabled: true, botAccounts: [rule('10001')], userAccounts: [rule('20002')] },
-    managers: ['QQ:20002'],
+    platform: 'hdsi', selfId: '10001', userId: '20002',
+    nativeGateway: { enabled: true, users: [rule('20002')] },
+    managers: ['hdsi:20002'],
   }), undefined)
   assert.equal(manageSessionDenialReason({
-    platform: 'onebot', selfId: '10001', userId: 'onebot:20002',
-    onebot: { enabled: true, botAccounts: [rule('10001')], userAccounts: [rule('20002')] },
+    platform: 'hdsi', selfId: '10001', userId: 'user:20002',
+    nativeGateway: { enabled: true, users: [rule('20002')] },
     managers: ['20002'],
   }), undefined)
 })
 
-test('权限门：非 OneBot 环境（Console 沙盒）账号与 QQ managers 永不匹配，需提示环境差异', () => {
+test('权限门：Console 沙盒账号同样受 managers 控制', () => {
   const denial = manageSessionDenialReason({
     platform: 'sandbox', userId: 'root',
     managers: ['20002'],
   })
   assert.equal(denial?.layer, 'managers')
-  assert.match(denial!.detail, /非 OneBot 环境/)
   assert.match(denial!.detail, /root/)
 })
 
 test('权限门：白名单拒绝优先于 managers 判定', () => {
-  // 用户账号未过白名单时，即使 managers 匹配也应报 onebot 层——
+  // 用户账号未过白名单时，即使 managers 匹配也应报 gateway 层——
   // 修复"给了管理员仍提示管理员权限不足"的误导。
   const denial = manageSessionDenialReason({
-    platform: 'onebot', selfId: '10001', userId: '20002',
-    onebot: { enabled: true, botAccounts: [rule('10001')], userAccounts: [] },
+    platform: 'hdsi', selfId: '10001', userId: '20002',
+    nativeGateway: { enabled: true, users: [rule('30003')] },
     managers: ['20002'],
   })
-  assert.equal(denial?.layer, 'onebot')
+  assert.equal(denial?.layer, 'gateway')
 })
 
-test('权限门：ignoreSelfMessages 过滤机器人自消息', () => {
-  const denial = manageSessionDenialReason({
-    platform: 'onebot', selfId: '10001', userId: '10001',
-    onebot: { enabled: true, ignoreSelfMessages: true, botAccounts: [rule('10001')], userAccounts: [rule('10001')] },
-    managers: [],
-  })
-  assert.equal(denial?.layer, 'onebot')
-  assert.match(denial!.detail, /ignoreSelfMessages/)
+test('native self messages are filtered by the inbound permission gate', async () => {
+  const { InterludeService } = await import('../src/service')
+  const host = { config: { nativeGateway: { enabled: true, allowAnonymous: true } } }
+  assert.equal(InterludeService.prototype.canHandleSession.call(host, { platform: 'hdsi', selfId: 'bot-1', userId: 'bot-1' }), false)
 })
 
 test('剧本历史预算：contextEntryLimit 尊重用户设置（无 35 硬地板）', async () => {

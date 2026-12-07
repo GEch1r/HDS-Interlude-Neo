@@ -26,11 +26,47 @@ import androidx.core.view.WindowInsetsCompat
 class MainActivity : TauriActivity() {
   override val handleBackNavigation = false
   private var appWebView: WebView? = null
-  private var isActivityInForeground = false
+  @Volatile private var isActivityInForeground = false
+  private var navigationReady = false
+  private var pendingTarget: String? = null
+  private var audioRequestPending = false
   private val preferences by lazy { getSharedPreferences("hdsi_background", MODE_PRIVATE) }
   private val keepAliveEnabled get() = preferences.getBoolean("keep_alive", true)
   private val notificationPermission =
     registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+  private val audioPermission =
+    registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      audioRequestPending = false
+      appWebView?.evaluateJavascript(
+        "window.dispatchEvent(new CustomEvent('hdsi-android-audio-permission', { detail: $granted }))",
+        null,
+      )
+    }
+
+  private fun readNotificationTarget(intent: Intent) {
+    val target = intent.getStringExtra("hdsi_target")
+    intent.removeExtra("hdsi_target")
+    if (target == "chat" || target == "moments") pendingTarget = target
+    dispatchNotificationTarget()
+  }
+
+  private fun dispatchNotificationTarget() {
+    val webView = appWebView ?: return
+    val target = pendingTarget ?: return
+    if (!navigationReady) return
+    pendingTarget = null
+    webView.evaluateJavascript(
+      "window.dispatchEvent(new CustomEvent('hdsi-navigate-target', { detail: '$target' }))",
+      null,
+    )
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    readNotificationTarget(intent)
+  }
 
   private val serviceStateChanged: () -> Unit = {
     if (!isActivityInForeground) updateBackgroundWebView()
@@ -76,6 +112,8 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     appWebView = webView
+    navigationReady = false
+    readNotificationTarget(intent)
     webView.addJavascriptInterface(HdsiAndroidBridge(), "HdsiAndroidHost")
   }
 
@@ -83,6 +121,8 @@ class MainActivity : TauriActivity() {
     super.onResume()
     isActivityInForeground = true
     appWebView?.resumeTimers()
+    readNotificationTarget(intent)
+    appWebView?.evaluateJavascript("window.dispatchEvent(new Event('hdsi-android-resume'))", null)
     syncKeepAlive()
   }
 
@@ -149,12 +189,35 @@ class MainActivity : TauriActivity() {
   fun moveToBackground(): Boolean = moveTaskToBack(true)
 
   @Keep
-  fun postMessageNotification(sender: String, content: String) {
-    if (!isActivityInForeground) KeepAliveService.postMessage(this, sender, content)
+  fun postMessageNotification(sender: String, content: String, target: String) {
+    if (!isActivityInForeground) KeepAliveService.postMessage(this, sender, content, target)
   }
 
   @Keep
   inner class HdsiAndroidBridge {
+    @JavascriptInterface
+    fun navigationReady() = runOnUiThread {
+      navigationReady = true
+      dispatchNotificationTarget()
+    }
+
+    @JavascriptInterface
+    fun isForeground(): Boolean = isActivityInForeground
+
+    @JavascriptInterface
+    fun ensureAudioPermission(): Boolean {
+      if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) ==
+        PackageManager.PERMISSION_GRANTED
+      ) return true
+      runOnUiThread {
+        if (!audioRequestPending) {
+          audioRequestPending = true
+          audioPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+      }
+      return false
+    }
+
     @JavascriptInterface
     fun setKeepAliveEnabled(enabled: Boolean): Boolean {
       preferences.edit().putBoolean("keep_alive", enabled).apply()
@@ -191,7 +254,7 @@ class MainActivity : TauriActivity() {
     }
 
     @JavascriptInterface
-    fun postMessageNotification(sender: String, content: String) =
-      runOnUiThread { this@MainActivity.postMessageNotification(sender, content) }
+    fun postMessageNotification(sender: String, content: String, target: String) =
+      runOnUiThread { this@MainActivity.postMessageNotification(sender, content, target) }
   }
 }

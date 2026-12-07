@@ -1,6 +1,6 @@
 # HDS Interlude 文档索引
 
-当前正式版为 `2.1.0`。Windows 与 Android 客户端的后台运行和通知变化见 [更新记录](CHANGELOG.md)。根目录 README、新手指南、配置指南和命令文档面向使用者。本目录保存架构、设计与维护记录。
+当前正式版为 `2.2.0`。Windows 与 Android 客户端的后台运行和通知变化见 [更新记录](CHANGELOG.md)。根目录 README、新手指南、配置指南和命令文档面向使用者。本目录保存架构、设计与维护记录。
 
 ## 当前实现
 
@@ -41,7 +41,7 @@
 
 - [rc12 Anthropic Messages 适配](development/ANTHROPIC_MESSAGES_RC12.md)：双协议选择、cache-first、流式、群音频写作与兼容边界。
 
-- [CHANGELOG.md](CHANGELOG.md)：`2.1.0` 正式版与历史版本的发布增量。
+- [CHANGELOG.md](CHANGELOG.md)：`2.2.0` 正式版与历史版本的发布增量。
 - [EVENT_LED_SCRIPT_REPAIR.md](development/EVENT_LED_SCRIPT_REPAIR.md)：事件优先续写、Alter 收束与关系学习证据边界。
 
 - [URGE_SYSTEM_PROPOSAL.md](development/URGE_SYSTEM_PROPOSAL.md)：可选 Urge 自动推进设计；源码已实现，默认关闭。

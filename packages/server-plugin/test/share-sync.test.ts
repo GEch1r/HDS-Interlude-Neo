@@ -94,11 +94,18 @@ describe('share-sync 分享码同步', () => {
     assert.deepEqual(storyDefaultsToSettingPatch({ characterProfile: '仅人设' }).character, { profile: '仅人设' })
   })
 
-  it('SHARE_SECTIONS:18 个分区,不含 model/onebot', () => {
+  it('shareable settings include Moments and exclude connection and observation settings', () => {
     assert.equal(SHARE_SECTIONS.length, 18)
     assert.ok(SHARE_SECTIONS.includes('weather'), 'weather 与站点白名单对齐（审计 C1）')
     assert.ok(!SHARE_SECTIONS.includes('model' as any))
-    assert.ok(!SHARE_SECTIONS.includes('onebot' as any))
+    assert.ok(SHARE_SECTIONS.includes('moments'))
+    const { preset, removed } = sanitizeSharePayload({
+      moments: { dailyPostCap: 2, token: 'test-token', authToken: 'test-auth-token' },
+      nativeGateway: { authToken: 'test-gateway-token', users: [{ userId: 'user-1001' }] },
+      environmentObservation: { enabled: true, policy: 'adaptive' },
+    })
+    assert.deepEqual(preset, { moments: { dailyPostCap: 2 } })
+    assert.deepEqual(removed, ['moments.token', 'moments.authToken', 'nativeGateway', 'environmentObservation'])
   })
 })
 

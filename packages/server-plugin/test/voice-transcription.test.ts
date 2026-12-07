@@ -2,24 +2,23 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { describeGroupAttachments, extractSessionAudioSources, extractSessionFileFacts, extractSessionVoiceCount, guessAudioFormat, normalizeInteraction } from '../src/service'
 
-test('OneBot record CQ segments are recognized as incoming voice', () => {
-  assert.equal(extractSessionVoiceCount({ content: '[CQ:record,file=voice.amr]' } as any), 1)
+test('Native audio elements are recognized as incoming voice', () => {
+  assert.equal(extractSessionVoiceCount({ content: '<record src="hdsi-media:voice-1"/>' } as any), 1)
   assert.equal(extractSessionVoiceCount({ content: '普通文字' } as any), 0)
 })
 
-test('voice records resolve to OneBot file tokens for the native-audio channel', () => {
+test('voice records resolve to native media and HTTP sources', () => {
   assert.deepEqual(
-    extractSessionAudioSources({ content: '[CQ:record,file=ABC.silk,url=https://example.com/v.silk]' } as any),
-    ['onebot-file:ABC.silk'],
+    extractSessionAudioSources({ content: '<audio src="hdsi-media:voice-1"/>' } as any),
+    ['hdsi-media:voice-1'],
   )
   assert.deepEqual(
     extractSessionAudioSources({ content: '<audio file="xyz.amr"/>' } as any),
-    ['onebot-file:xyz.amr'],
-  )
-  // A bare URL cannot be transcoded server-side, so it stays out of the channel.
-  assert.deepEqual(
-    extractSessionAudioSources({ content: '<record url="https://example.com/raw.silk"/>' } as any),
     [],
+  )
+  assert.deepEqual(
+    extractSessionAudioSources({ content: '<record url="https://example.test/voice.mp3"/>' } as any),
+    ['https://example.test/voice.mp3'],
   )
   // Inline adapter audio in a model-readable container is accepted as-is.
   assert.deepEqual(
@@ -29,15 +28,15 @@ test('voice records resolve to OneBot file tokens for the native-audio channel',
   assert.deepEqual(extractSessionAudioSources({ content: '普通文字' } as any), [])
 })
 
-test('QQ audio files (<file> elements with CDN URLs) enter the native-audio channel', () => {
+test('Audio files (<file> elements with HTTP URLs) enter the native-audio channel', () => {
   const session = {
-    content: '<file src="http://192.0.2.77:80/asn.com/qqdownloadftnv5?ver=2&rkey=abc" file="sample-audio.mp3" file-id="fid-1" file-size="3492875" name="sample-audio.mp3" size="3492875" id="fid-1"/>',
+    content: '<file src="http://203.0.113.10:80/media/audio?ver=2&rkey=abc" file="example-audio.mp3" file-id="fid-1" file-size="3492875" name="example-audio.mp3" size="3492875" id="fid-1"/>',
   } as any
   const sources = extractSessionAudioSources(session)
   assert.equal(sources.length, 1)
-  assert.match(sources[0], /^file-url:http:\/\/192\.0\.2\.77:80\/asn\.com\/qqdownloadftnv5\?ver=2&rkey=abc#/)
+  assert.match(sources[0], /^file-url:http:\/\/203\.0\.113\.10:80\/media\/audio\?ver=2&rkey=abc#/)
   assert.ok(sources[0].endsWith(':3492875'), '体积随源携带')
-  assert.ok(sources[0].includes(encodeURIComponent('sample-audio.mp3')), '文件名随源携带')
+  assert.ok(sources[0].includes(encodeURIComponent('example-audio.mp3')), '文件名随源携带')
   // 非音频扩展名的文件不进音频通道。
   assert.deepEqual(
     extractSessionAudioSources({ content: '<file src="https://cdn.example.com/dl?k=1" name="报告.pdf" size="1200"/>' } as any),
@@ -77,17 +76,17 @@ test('visible replies never materialize echoed attachment markup into real sends
   const runtime = { maxMessageCharacters: 500, messageSeparator: '<sep/>', minimumDelayedReplySeconds: 10, maximumDelayedReplyMinutes: 120 }
   const interaction = normalizeInteraction({
     seen: true,
-    reply: { mode: 'immediate', content: '给你听听这个<file src="http://192.0.2.77/asn.com/qqdownloadftnv5?rkey=xyz" name="音频.mp3"/>还有图<img src="https://cdn/x.jpg"/>[CQ:record,file=a.mp3]' },
+    reply: { mode: 'immediate', content: '给你听听这个<file src="http://203.0.113.10/media/audio?rkey=xyz" name="音频.mp3"/>还有图<img src="https://cdn/x.jpg"/><audio src="hdsi-media:voice-1"/>' },
   }, new Date(), runtime as any)
   assert.equal(interaction?.reply.content, '给你听听这个还有图')
 })
 
 test('group inbound attachments become fact placeholders instead of URL soup', () => {
   assert.equal(
-    describeGroupAttachments('看看这个<img src="https:// multimedia.qq.com.cn/download?appid=1400&rkey=SECRET"/>和<file src="http://192.0.2.77/asn.com/qqdownloadftnv5?rkey=xyz" name="demo.mp3" size="4096"/>'),
+    describeGroupAttachments('看看这个<img src="https://media.example.test/image?token=test-token"/>和<file src="http://203.0.113.10/media/audio?rkey=xyz" name="demo.mp3" size="4096"/>'),
     '看看这个[图片]和[文件：demo.mp3]',
   )
-  assert.equal(describeGroupAttachments('听这个[CQ:record,file=abc.silk,url=https://x/y.silk]'), '听这个[语音]')
+  assert.equal(describeGroupAttachments('听这个<audio src="hdsi-media:voice-1"/>'), '听这个[语音]')
   assert.equal(describeGroupAttachments('正常文字和[微笑]表情'), '正常文字和[微笑]表情')
 })
 

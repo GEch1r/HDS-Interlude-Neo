@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { InterludeService } from '../src/service'
 import { createTurnEngine } from '../src/turn-engine'
-import { OneBotAdapter } from '../src/platform/onebot-adapter'
+import { NativePlatformAdapter } from '../src/platform/native-adapter'
 
 /** D0 特征测试（NARRATIVE_PLATFORM_DECOUPLING_DESIGN §6 D0）：
  * 把私聊 flushBufferedNarrative 与群聊 flushGroupTurnUnlocked 两个执行体的
@@ -33,7 +33,7 @@ test('私聊执行体步骤顺序基线：快照→考据门→向量→平台�
     reportOperation: () => {},
   })
   const participant = { id: 'p1', status: 'active', channelId: 'private:u1' } as any
-  const fakeSession = { platform: 'onebot', channelId: 'private:u1', selfId: '1' } as any
+  const fakeSession = { platform: 'hdsi', channelId: 'private:u1', selfId: '1' } as any
   engine.bufferUserNarrative(baseStory(), participant, fakeSession, new Date(), [], '你好', [], [], undefined, () => {})
 
   Object.assign(service, {
@@ -93,7 +93,7 @@ test('私聊执行体：入站新消息到达时旧请求作废（首条未提�
     reportOperation: () => {},
   })
   const participant = { id: 'p1', status: 'active', channelId: 'private:u1' } as any
-  const fakeSession = { platform: 'onebot', channelId: 'private:u1' } as any
+  const fakeSession = { platform: 'hdsi', channelId: 'private:u1' } as any
   engine.bufferUserNarrative(baseStory(), participant, fakeSession, new Date(), [], '第一条', [], [], undefined, () => {})
   // 模拟模型进行中新消息到达：占用 inFlight 后再 buffer → 旧请求进 obsolete。
   const turn = engine.getTurn('p1')!
@@ -151,7 +151,7 @@ test('群聊执行体步骤顺序基线：门通过→pause→快照→平台素
   const session = { channelId: 'group:100', selfId: '1' } as any
   const rule = { groupId: '100', contextLimit: 20 } as any
   const turn = {
-    storyId: 's', groupId: '100', rule, channelId: 'group:100', latestHandle: { platform: 'onebot', channelId: 'group:100', selfId: '1' },
+    storyId: 's', groupId: '100', rule, channelId: 'group:100', latestHandle: { platform: 'hdsi', channelId: 'group:100', selfId: '1' },
     messages: [{ speaker: '成员', content: '大家好' }], revision: 1, mentionedBot: false,
   } as any
   Object.assign(service, {
@@ -188,7 +188,7 @@ test('群聊执行体步骤顺序基线：门通过→pause→快照→平台素
     report: () => {}, reportOperation: () => {}, reportStandalone: () => {},
   })
 
-  Object.defineProperty(service, 'platformPort', { value: new OneBotAdapter(service), configurable: true })
+  Object.defineProperty(service, 'platformPort', { value: new NativePlatformAdapter(service), configurable: true })
   await service.flushGroupTurn('s:100', 1)
 
   assert.deepEqual(trace, [
@@ -228,7 +228,7 @@ test('D3 假 adapter：叙事编排以端口桩驱动，宿主不伪造任何平
   }
   Object.defineProperty(service, 'platformPort', { value: fakeAdapter, configurable: true })
   const participant = { id: 'p9', status: 'active', channelId: 'private:u9' } as any
-  const theSession = { platform: 'onebot', channelId: 'private:u9', selfId: '1', content: '在吗' } as any
+  const theSession = { platform: 'hdsi', channelId: 'private:u9', selfId: '1', content: '在吗' } as any
   service.bufferUserNarrative(baseStory(), participant, theSession, new Date(), [], '在吗')
   Object.assign(service, {
     databaseResetting: false, desktopRuntimePhase: 'running', disposed: false, pendingProactiveCount: 0,

@@ -1,6 +1,6 @@
 {
   "name": "@hdsi/client",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "type": "module",
   "description": "HDSI Neo Cross-Platform Companion Client (Vue 3 + Tauri v2)",

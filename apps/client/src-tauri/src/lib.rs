@@ -1,5 +1,9 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::Manager;
+#[cfg(windows)]
+mod windows_notification;
+#[cfg(windows)]
+use tauri::Emitter;
 
 static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(true);
 #[cfg(windows)]
@@ -8,6 +12,30 @@ static EXITING: AtomicBool = AtomicBool::new(false);
 const TRAY_ID: &str = "hdsi";
 #[cfg(windows)]
 const TRAY_TOOLTIP: &str = "HDSI · Interlude";
+#[cfg(windows)]
+#[derive(Default)]
+struct UnreadNotifications {
+    count: u32,
+    target: Option<String>,
+}
+
+#[cfg(windows)]
+fn open_notification_target(app: &tauri::AppHandle, target: Option<&str>) -> Result<(), String> {
+    let window = main_window(app)?;
+    let last_target = app
+        .state::<std::sync::Mutex<UnreadNotifications>>()
+        .lock()
+        .map_err(|err| err.to_string())?
+        .target
+        .take();
+    show_main_window(app.clone())?;
+    if let Some(target) = target.or(last_target.as_deref()) {
+        window
+            .emit("hdsi-open-target", target)
+            .map_err(|err| err.to_string())?;
+    }
+    Ok(())
+}
 
 #[tauri::command]
 fn client_platform_info() -> &'static str {
@@ -47,7 +75,8 @@ fn minimize_main_window(app: tauri::AppHandle) -> Result<(), String> {
 async fn hide_to_background(app: tauri::AppHandle) -> Result<(), String> {
     #[cfg(target_os = "android")]
     return call_main_activity(&app, |env, activity| {
-        env.call_method(activity, "moveToBackground", "()Z", &[])?.z()
+        env.call_method(activity, "moveToBackground", "()Z", &[])?
+            .z()
     })
     .await?
     .then_some(())
@@ -72,16 +101,23 @@ async fn notify_incoming_message(
     app: tauri::AppHandle,
     sender: String,
     preview: String,
+    target: Option<String>,
 ) -> Result<(), String> {
+    let target = if target.as_deref() == Some("moments") {
+        "moments"
+    } else {
+        "chat"
+    };
     #[cfg(target_os = "android")]
     return call_main_activity(&app, move |env, activity| {
         let sender = env.new_string(sender)?;
         let preview = env.new_string(preview)?;
+        let target = env.new_string(target)?;
         env.call_method(
             activity,
             "postMessageNotification",
-            "(Ljava/lang/String;Ljava/lang/String;)V",
-            &[(&sender).into(), (&preview).into()],
+            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+            &[(&sender).into(), (&preview).into(), (&target).into()],
         )?;
         Ok(())
     })
@@ -89,33 +125,67 @@ async fn notify_incoming_message(
 
     #[cfg(windows)]
     {
-        let _ = preview;
-        let window = main_window(&app)?;
-        let visible = window.is_visible().map_err(|err| err.to_string())?;
-        let minimized = window.is_minimized().map_err(|err| err.to_string())?;
-        if !visible || minimized {
-            if let Some(tray) = app.tray_by_id(TRAY_ID) {
-                let sender: String = sender
-                    .chars()
-                    .filter(|ch| !ch.is_control())
-                    .take(32)
-                    .collect();
-                tray.set_tooltip(Some(format!("{TRAY_TOOLTIP} — 来自 {sender} 的新消息")))
-                    .map_err(|err| err.to_string())?;
-            }
-            if visible {
-                window
-                    .request_user_attention(Some(tauri::UserAttentionType::Informational))
-                    .map_err(|err| err.to_string())?;
-            }
-        }
-        Ok(())
+        let handle = app.clone();
+        return app
+            .run_on_main_thread(move || {
+                if let Err(err) = show_windows_notification(&handle, &sender, &preview, target) {
+                    eprintln!("Could not show HDSI notification: {err}");
+                }
+            })
+            .map_err(|err| err.to_string());
     }
     #[cfg(not(any(windows, target_os = "android")))]
     {
-        let _ = (app, sender, preview);
+        let _ = (app, sender, preview, target);
         Ok(())
     }
+}
+
+#[cfg(windows)]
+fn show_windows_notification(
+    app: &tauri::AppHandle,
+    sender: &str,
+    preview: &str,
+    target: &str,
+) -> Result<(), String> {
+    let window = main_window(app)?;
+    let minimized = window.is_minimized().map_err(|err| err.to_string())?;
+    if !minimized && window.is_visible().unwrap_or(true) && window.is_focused().unwrap_or(true) {
+        return Ok(());
+    }
+
+    let state = app.state::<std::sync::Mutex<UnreadNotifications>>();
+    let count = {
+        let mut unread = state.lock().map_err(|err| err.to_string())?;
+        unread.count = unread.count.saturating_add(1);
+        unread.target = Some(target.into());
+        unread.count
+    };
+    let sender: String = sender
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .take(35)
+        .collect();
+    let preview: String = preview
+        .chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect();
+    let tooltip = format!("{TRAY_TOOLTIP} ({count} 条未读) · {sender}：{preview}");
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        let _ = tray.set_tooltip(Some(windows_notification::truncate_utf16(&tooltip, 127)));
+    }
+    let _ = window.set_title(&format!("({count}) {TRAY_TOOLTIP}"));
+    if minimized {
+        let _ = window.request_user_attention(Some(tauri::UserAttentionType::Informational));
+    }
+
+    windows_notification::show(
+        window.hwnd().map_err(|err| err.to_string())?.0,
+        app.clone(),
+        &sender,
+        &preview,
+        target,
+    )
 }
 
 #[cfg(target_os = "android")]
@@ -158,13 +228,12 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
     }
-    tray
-        .tooltip(TRAY_TOOLTIP)
+    tray.tooltip(TRAY_TOOLTIP)
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => {
-                let _ = show_main_window(app.clone());
+                let _ = open_notification_target(app, None);
             }
             "hide" => {
                 if let Some(window) = app.get_webview_window("main") {
@@ -184,7 +253,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 ..
             } = event
             {
-                let _ = show_main_window(tray.app_handle().clone());
+                let _ = open_notification_target(tray.app_handle(), None);
             }
         })
         .build(app)?;
@@ -199,7 +268,8 @@ pub fn run() {
         tauri::plugin::Builder::<tauri::Wry>::new("hdsi-android-navigation")
             .on_navigation(|_, url| {
                 // The Android JavaScript bridge is only for the bundled client and its dev server.
-                matches!(url.scheme(), "http" | "https") && url.host_str() == Some("tauri.localhost")
+                matches!(url.scheme(), "http" | "https")
+                    && url.host_str() == Some("tauri.localhost")
                     || cfg!(debug_assertions)
                         && url.scheme() == "http"
                         && url.host_str() == Some("localhost")
@@ -220,6 +290,13 @@ pub fn run() {
                 let _ = window.hide();
             }
             tauri::WindowEvent::Focused(true) => {
+                if let Ok(mut unread) = window
+                    .state::<std::sync::Mutex<UnreadNotifications>>()
+                    .lock()
+                {
+                    *unread = UnreadNotifications::default();
+                }
+                let _ = window.set_title(TRAY_TOOLTIP);
                 let _ = window.request_user_attention(None);
                 if let Some(tray) = window.app_handle().tray_by_id(TRAY_ID) {
                     let _ = tray.set_tooltip(Some(TRAY_TOOLTIP));
@@ -231,7 +308,10 @@ pub fn run() {
     builder
         .setup(|_app| {
             #[cfg(windows)]
-            setup_tray(_app)?;
+            {
+                _app.manage(std::sync::Mutex::new(UnreadNotifications::default()));
+                setup_tray(_app)?;
+            }
             Ok(())
         })
         .on_permission_request(|_, _kind| {
@@ -243,7 +323,7 @@ pub fn run() {
             // Leave WebView2's camera prompt and screen picker to the runtime.
             match _kind {
                 #[cfg(target_os = "android")]
-                PermissionKind::Microphone => PermissionResponse::Deny,
+                PermissionKind::Microphone => PermissionResponse::Allow,
                 _ => PermissionResponse::Default,
             }
         })

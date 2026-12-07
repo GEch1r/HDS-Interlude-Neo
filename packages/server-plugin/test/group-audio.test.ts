@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { InterludeService } from '../src/service'
-import { OneBotAdapter } from '../src/platform/onebot-adapter'
+import { NativePlatformAdapter } from '../src/platform/native-adapter'
 
 function harness(audio = true, ruleOverrides: Record<string, unknown> = {}) {
   const service = Object.create(InterludeService.prototype) as any
-  const session = { platform: 'onebot', channelId: 'group:100', selfId: '1' }
+  const session = { platform: 'hdsi', channelId: 'group:100', selfId: '1' }
   const rule = { groupId: '100', contextLimit: 20, willingnessPreset: 'custom', willingness: { enabled: true, threshold: 999, baseGain: 0, probabilityAmplifier: 0 }, ...ruleOverrides }
   const message = { speaker: '成员', content: '[文件：demo.mp3]', ...(audio ? { audioSources: ['audio-source'], audioSession: session } : {}) }
-  const turn = { storyId: 's', groupId: '100', rule, channelId: 'group:100', latestHandle: { platform: 'onebot', channelId: 'group:100', selfId: '1' }, messages: [message], revision: 1 }
+  const turn = { storyId: 's', groupId: '100', rule, channelId: 'group:100', latestHandle: { platform: 'hdsi', channelId: 'group:100', selfId: '1' }, messages: [message], revision: 1 }
   Object.assign(service, {
     bufferedGroupTurns: new Map([['s:100', turn]]), turnEngine: { turns: new Map(), narrating: new Set() }, groupWillingness: new Map(),
     config: { runtime: {} }, getStory: async () => ({ id: 's', status: 'active' }),
@@ -20,7 +20,7 @@ function harness(audio = true, ruleOverrides: Record<string, unknown> = {}) {
     reportOperation: () => {}, reportStandalone: () => {}, report: (...args: unknown[]) => { throw new Error(String(args)) },
     scheduleCompaction: () => {}, scheduleConversationFollowUpsAfterTurn: async () => {},
   })
-  Object.defineProperty(service, 'platformPort', { value: new OneBotAdapter(service), configurable: true })
+  Object.defineProperty(service, 'platformPort', { value: new NativePlatformAdapter(service), configurable: true })
   return { service, session, turn }
 }
 
@@ -116,7 +116,7 @@ test('group-authored cross-conversation messages reach the shared delivery queue
   service.loadNativeAudio = async () => []
   service.tryDecide = async () => {
     // A newer incoming message must not change this batch's adapter session.
-    turn.latestHandle = { platform: 'onebot', channelId: 'group:100', selfId: 'different-bot' }
+    turn.latestHandle = { platform: 'hdsi', channelId: 'group:100', selfId: 'different-bot' }
     return { decision: { groupReply: { mode: 'immediate', content: '收到' } }, succeeded: true }
   }
   service.persistDecision = async () => ({ messages: outgoing })

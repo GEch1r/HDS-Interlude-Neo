@@ -16,7 +16,7 @@ $offlineFlag = if ($Offline) { @('--offline') } else { @() }
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $root 'release' }
 if (-not $env:ANDROID_HOME) { $env:ANDROID_HOME = $env:ANDROID_SDK_ROOT }
 if (-not $env:ANDROID_HOME) { throw 'Set ANDROID_HOME to the Android SDK directory.' }
-$version = '2.1.0'
+$version = (Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw | ConvertFrom-Json).version
 $target = 'x86_64-pc-windows-msvc'
 $buildTools = Join-Path $env:ANDROID_HOME 'build-tools\36.0.0'
 $signer = Join-Path $buildTools 'apksigner.bat'

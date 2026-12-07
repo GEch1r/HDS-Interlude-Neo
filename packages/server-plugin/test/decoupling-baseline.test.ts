@@ -29,7 +29,7 @@ test('基线指标 1：叙事侧直接 import koishi 的模块（D4 收紧：仅
   assert.deepEqual(current, ['narrator.ts'])
 })
 
-test('基线指标 2：直接 import session-platform（QQ 假设层）的模块（D2/D4 收窄）', () => {
+test('基线指标 2：直接 import session-platform的模块（D2/D4 收窄）', () => {
   const all = [...readdirSync(join(__dirname, '../src')).filter(f => f.endsWith('.ts')).map(f => f),
     ...readdirSync(join(__dirname, '../src/script')).map(f => `script/${f}`),
     ...readdirSync(join(__dirname, '../src/delivery')).map(f => `delivery/${f}`),
@@ -43,10 +43,10 @@ test('基线指标 2：直接 import session-platform（QQ 假设层）的模块
   assert.deepEqual(current, [
     'chat-artifacts.ts', 'delivery/pipeline.ts', 'endpoint-registry.ts', 'group-actions.ts',
     'inbound-gate.ts', 'long-arc-runner.ts', 'media-loading.ts',
-    'qzone-executor.ts', 'service.ts', 'sticker-library.ts',
+    'service.ts', 'sticker-library.ts',
   ])
   const narrativeSide = current.filter(file => NARRATIVE_MODULES.includes(file))
-  assert.deepEqual(narrativeSide, [], '叙事核心模块不得依赖 session-platform（QQ 假设层）')
+  assert.deepEqual(narrativeSide, [], '叙事核心模块不得依赖 session-platform')
 })
 
 test('基线指标 3：私聊回合的 session 直连（D1 已收紧：句柄化归零）', () => {

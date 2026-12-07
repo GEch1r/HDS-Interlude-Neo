@@ -19,7 +19,7 @@ async function backgroundHost(rules: any[], rowsByGroup: Record<string, any[]>) 
   let stored: any = { schemaVersion: 5, extensions: { groupBackground: { watermarks: { 100: 20, 200: 30 } } } }
   // 挂原型：commitGroupBackgroundCoverage 与水位推进会互调私有方法。
   const host: any = Object.create(InterludeService.prototype)
-  host.config = { onebot: { groupChats: rules } }
+  host.groupRules = () => rules
   // 审计修正后水位推进在故事串行锁内执行——桩直通。
   host.serial = async (_id: string, fn: () => unknown) => fn()
   host.dbGet = async (_t: string, query: any) => {
@@ -240,16 +240,6 @@ test('F7 迁移纯函数：历史规则归一 + 标志置位；已迁移跳过�
   assert.equal(clean.next.willingnessPresetMigrated, true, '仍写入标志（一次性完成）')
 })
 
-test('F7 groupRule：迁移标志置位后显式 off 稳定表达关闭', async () => {
-  const { InterludeService } = await import('../src/service')
-  const service: any = Object.create(InterludeService.prototype)
-  service.config = { onebot: { willingnessPresetMigrated: true, groupChats: [
-    { groupId: '100', enabled: true, willingnessPreset: 'off', willingness: { enabled: true } },
-  ] } }
-  assert.equal(service.groupRule('group:100').willingnessPreset, 'off', '标志置位：不再运行时归一为 custom')
-  service.config = { onebot: { groupChats: [{ groupId: '100', enabled: true, willingnessPreset: 'off', willingness: { enabled: true } }] } }
-  assert.equal(service.groupRule('group:100').willingnessPreset, 'custom', '未迁移（兜底）：历史组合仍归一为 custom')
-})
 
 // ── F8：关注词状态机三态 / 连续提名 / 有效期 ──────────────────────────
 

@@ -73,14 +73,10 @@ test('tier resolution clamps values into a sane range and tolerates junk', () =>
 })
 
 test('group replay duplicates do not double-count density (audit: record sits after dedup)', () => {
-  // 结构断言：receiveGroup 内 contextDensity.record 必须出现在群去重块之后。
-  const source = require('node:fs').readFileSync('src/inbound-gate.ts', 'utf8') // P8-S5：receiveGroup/receive 迁至 inbound-gate，标记随代码逐字搬运
-  const recordPos = source.indexOf('密度计数在去重之后：桌面超时-重放的同一条群消息不得双计')
-  const dedupPos = source.indexOf('桥接重放去重命中（群聊）')
-  assert.ok(recordPos > 0 && dedupPos > 0, '两个标记都存在')
-  assert.ok(recordPos > dedupPos, '密度记录位于群去重之后')
-  // 私聊侧：记录位于私聊去重之后。
-  const privateDedup = source.indexOf('桥接重放去重命中，跳过重复消息')
-  const privateRecord = source.indexOf('svc.contextDensity.record(story.id, receivedAt!.getTime())\n    const observed = svc.describeVisionEvent(session)')
-  assert.ok(privateRecord > privateDedup, '私聊密度记录位于私聊去重之后')
+  const source = require('node:fs').readFileSync('src/inbound-gate.ts', 'utf8')
+  for (const key of ['groupDedupeKey', 'dedupeKey']) {
+    const guard = new RegExp('svc\\.seenIncomingMessages\\.has\\(' + key
+      + '\\)\\)\\s*\\{[^}]*return true\\s*\\}\\s*(?://[^\\n]*\\s*)*svc\\.contextDensity\\.record\\(')
+    assert.match(source, guard)
+  }
 })

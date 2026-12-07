@@ -90,7 +90,7 @@ function harness(rows: NarrativeIntent[] = []) {
     pauseAutomaticAdvanceAfterDelayedReply: async () => {},
     canHandleStory: () => true,
     executeDeferredBrowserIntent: async (_story: any, item: any) => { rows.find(row => row.id === item.id)!.status = 'completed' },
-    executeQzoneIntent: async (_story: any, item: any) => { rows.find(row => row.id === item.id)!.status = 'completed' },
+    executeMomentsIntent: async (_story: any, item: any) => { rows.find(row => row.id === item.id)!.status = 'completed' },
     reportOperation: () => {}, reportStandalone: () => {}, report: (...args: any[]) => errors.push(args),
   }
   for (const name of ['dueIntents', 'retireExpiredFollowUps', 'pendingFollowUpCommitments', 'pendingSplitSegments',
@@ -175,8 +175,8 @@ for (const participantId of ['alice', 'bob']) {
   })
 }
 
-test('browser and qzone execution remain available behind the narrative barrier', async () => {
-  const h = harness([intent(1, 'split-message', 'alice', 5000), intent(2, 'browser-research'), intent(3, 'qzone-action')])
+test('browser and Moments execution remain available behind the narrative barrier', async () => {
+  const h = harness([intent(1, 'split-message', 'alice', 5000), intent(2, 'browser-research'), intent(3, 'moments-action')])
   await h.advance()
   assert.equal(h.rows[1].status, 'completed'); assert.equal(h.rows[2].status, 'completed')
   assert.equal(h.rows[0].status, 'pending'); assert.equal(h.calls.length, 0)
